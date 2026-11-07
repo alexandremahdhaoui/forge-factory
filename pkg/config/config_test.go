@@ -158,6 +158,54 @@ engines:
 	assert.Empty(t, f.Languages())
 }
 
+func TestAGoMemberCarriesTheVersionItDeclares(t *testing.T) {
+	t.Parallel()
+
+	f, err := config.Parse([]byte(`version: "1"
+name: golden
+repos:
+  - name: forge-dev-codegen
+    url: git@github.com:x/forge-dev-codegen.git
+    languages: [go]
+    version: v0.50.11-0.20261107201018-5c2ba1e12ef8
+engines:
+  - alias: go
+    engine: forge://example.com/lang-go
+`))
+	require.NoError(t, err)
+	assert.Equal(t, "v0.50.11-0.20261107201018-5c2ba1e12ef8", f.Repos[0].Version)
+}
+
+func TestAVersionOnAMemberWithNoGoLanguageIsRefusedByName(t *testing.T) {
+	t.Parallel()
+
+	_, err := config.Parse([]byte(`version: "1"
+name: golden
+repos:
+  - name: golden-go
+    url: u
+    languages: [go]
+  - name: golden-rust
+    url: u
+    languages: [rust]
+    version: v1.0.0
+  - name: golden-spec
+    url: u
+    version: v1.0.0
+engines:
+  - alias: go
+    engine: forge://example.com/lang-go
+  - alias: rust
+    engine: forge://example.com/lang-rust
+`))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(),
+		`repos[1] (golden-rust): version "v1.0.0" pins a Go module and the repo declares no go language`)
+	assert.Contains(t, err.Error(),
+		`repos[2] (golden-spec): version "v1.0.0" pins a Go module and the repo declares no go language`)
+	assert.NotContains(t, err.Error(), "repos[0]")
+}
+
 func TestAModulesMapIsRejected(t *testing.T) {
 	t.Parallel()
 

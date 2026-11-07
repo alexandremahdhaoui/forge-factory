@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -119,6 +120,7 @@ type Repo struct {
 	Name      string   `json:"name"`
 	URL       string   `json:"url"`
 	Languages []string `json:"languages,omitempty"`
+	Version   string   `json:"version,omitempty"`
 }
 
 type Engine struct {
@@ -181,6 +183,10 @@ func (f Factory) Validate() error {
 			}
 
 			languages[l] = true
+		}
+
+		if r.Version != "" && !slices.Contains(r.Languages, "go") {
+			add("%s: version %q pins a Go module and the repo declares no go language", where, r.Version)
 		}
 
 		if names[r.Name] {
