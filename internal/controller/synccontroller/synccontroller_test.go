@@ -1176,14 +1176,14 @@ repos:
   - name: golden-go
     url: u
     languages: [go]
-  - name: forge-dev-codegen
-    url: u
-    languages: [go]
-    version: v0.50.11-0.20261107201018-5c2ba1e12ef8
   - name: golden-configgen
     url: u
     languages: [go]
     version: v0.3.1-0.20261101120000-1f7efca00000
+  - name: forge-dev-codegen
+    url: u
+    languages: [go]
+    version: v0.50.11-0.20261107201018-5c2ba1e12ef8
 engines:
   - alias: go
     engine: forge://example.com/lang-go
@@ -1214,10 +1214,10 @@ func TestSyncWritesEveryDeclaredMemberVersionUnderItsIdentityModuleInDeclaredOrd
 		"engines:\n"+
 		"  - alias: go\n    engine: forge://example.com/lang-go\n"+
 		"modules:\n"+
-		"  - module: github.com/alexandremahdhaoui/forge-dev-codegen\n"+
-		"    version: v0.50.11-0.20261107201018-5c2ba1e12ef8\n"+
 		"  - module: github.com/alexandremahdhaoui/golden-configgen\n"+
-		"    version: v0.3.1-0.20261101120000-1f7efca00000\n",
+		"    version: v0.3.1-0.20261101120000-1f7efca00000\n"+
+		"  - module: github.com/alexandremahdhaoui/forge-dev-codegen\n"+
+		"    version: v0.50.11-0.20261107201018-5c2ba1e12ef8\n",
 		h.wrote["/w/.forge/engines.yaml"])
 }
 
@@ -1251,16 +1251,17 @@ func TestSyncRefusesByNameAVersionedMemberWhoseForgeYAMLDeclaresNoModule(t *test
 	h.envrcExists(t, true)
 	h.repos.EXPECT().Identity("/w/golden-go").
 		Return(map[string]string{"module": "example.com/golden-go"}, nil).Once()
-	h.repos.EXPECT().Identity("/w/forge-dev-codegen").
-		Return(map[string]string{}, nil).Once()
 	h.repos.EXPECT().Identity("/w/golden-configgen").
 		Return(map[string]string{"module": "github.com/alexandremahdhaoui/golden-configgen"}, nil).Once()
+	h.repos.EXPECT().Identity("/w/forge-dev-codegen").
+		Return(map[string]string{}, nil).Once()
 	h.recordWrites()
 
 	_, err := h.c.Sync(t.Context(), parse(t, versionedFactory), "/w", "")
 	require.ErrorIs(t, err, rendercontroller.ErrIdentity)
 	assert.Contains(t, err.Error(),
-		"forge-dev-codegen pins version v0.50.11-0.20261107201018-5c2ba1e12ef8 and needs factory.module in its forge.yaml")
+		"pinning forge-dev-codegen at v0.50.11-0.20261107201018-5c2ba1e12ef8: "+
+			rendercontroller.ErrIdentity.Error()+": forge-dev-codegen needs factory.module in its forge.yaml")
 	assert.NotContains(t, h.wrote, "/w/.forge/engines.yaml")
 }
 

@@ -41,7 +41,7 @@ components:
           description: >-
             What the repo declares about itself in its forge.yaml factory
             block. Keys are the engine's business. forge-factory copies them
-            through without reading any of them.
+            through. Sync reads only module, to pin a versioned Go member.
 
     RenderInput:
       type: object

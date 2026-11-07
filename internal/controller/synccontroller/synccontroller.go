@@ -408,8 +408,8 @@ func pinnedModules(declared []config.Repo, resolved []repoWire) ([]Module, error
 
 		module := strings.TrimSpace(resolved[i].Identity["module"])
 		if module == "" {
-			return nil, fmt.Errorf("%w: %s pins version %s and needs factory.module in its forge.yaml",
-				rendercontroller.ErrIdentity, r.Name, r.Version)
+			return nil, fmt.Errorf("pinning %s at %s: %w: %s needs factory.module in its forge.yaml",
+				r.Name, r.Version, rendercontroller.ErrIdentity, r.Name)
 		}
 
 		out = append(out, Module{Module: module, Version: r.Version})
