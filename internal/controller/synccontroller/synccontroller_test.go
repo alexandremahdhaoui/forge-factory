@@ -91,6 +91,7 @@ type harness struct {
 	registry         []byte
 	record           []byte
 	recordWriteErr   error
+	provisioned      map[string]bool
 }
 
 func newHarness(t *testing.T) *harness {
@@ -117,6 +118,10 @@ func newHarness(t *testing.T) *harness {
 
 		return nil, errors.New("no manifest yet")
 	}).Maybe()
+
+	h.fs.EXPECT().Exists(mock.MatchedBy(func(path string) bool {
+		return strings.Contains(path, "/.forge/bin/")
+	})).RunAndReturn(func(path string) (bool, error) { return h.provisioned[path], nil }).Maybe()
 
 	isRecord := func(path string) bool {
 		return strings.HasSuffix(path, "/.forge/factory-generated.json")
@@ -598,6 +603,19 @@ func TestASyncThatChangesCargoTomlRunsCargoUpdateAtTheWorkspaceRoot(t *testing.T
 	require.NoError(t, err)
 	assert.Equal(t, []string{"cargo update --workspace in /w"}, report.Locked)
 	assert.Empty(t, report.Unlocked)
+}
+
+func TestALockCommandRunsFromTheWorkspaceToolchainWhenTheWorkspaceHoldsIt(t *testing.T) {
+	t.Parallel()
+
+	h := rustSyncingHarness(t, cargoUpdate(true))
+	h.provisioned = map[string]bool{"/w/.forge/bin/cargo": true}
+	h.runner.EXPECT().RunEnv(mock.Anything, "/w", mock.Anything, "/w/.forge/bin/cargo", "update", "--workspace").
+		Return(execadapter.Result{}, nil).Once()
+
+	report, err := h.c.Sync(t.Context(), parse(t, rustFactory), "/w", "")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"cargo update --workspace in /w"}, report.Locked)
 }
 
 func TestASyncThatLeavesCargoTomlAsItWasRunsNoCommand(t *testing.T) {

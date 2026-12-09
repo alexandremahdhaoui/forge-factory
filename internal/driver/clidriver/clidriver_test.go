@@ -248,6 +248,61 @@ func TestSyncProvisionsRuntimesBeforeBinaries(t *testing.T) {
 	assert.Contains(t, h.out.String(), "found on the host")
 }
 
+func TestASyncThatCouldNotLockLocksAgainAfterItProvisionedTheRuntimes(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.reads(factory)
+
+	pins := []runtimecontroller.Pin{{Name: "rust", Version: "1.99.1"}}
+
+	var order []string
+
+	h.sync.EXPECT().Sync(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
+		synccontroller.Report{
+			Root: "/w", Runtimes: pins,
+			Unlocked: []string{"cargo update --workspace in /w: cargo is not on PATH"},
+		}, nil).Once()
+	h.runtimes.EXPECT().Provision(mock.Anything, mock.Anything, "/w", "", pins).
+		RunAndReturn(func(context.Context, config.Factory, string, string, []runtimecontroller.Pin,
+		) (runtimecontroller.Report, error) {
+			order = append(order, "runtimes")
+
+			return runtimecontroller.Report{Installed: []string{"rust@1.99.1"}}, nil
+		}).Once()
+	h.sync.EXPECT().Lock(mock.Anything, mock.Anything, "/w", "").
+		RunAndReturn(func(context.Context, config.Factory, string, string) (synccontroller.Report, error) {
+			order = append(order, "lock")
+
+			return synccontroller.Report{Root: "/w", Locked: []string{"cargo update --workspace in /w"}}, nil
+		}).Once()
+
+	require.NoError(t, h.driver.Run(t.Context(), []string{"sync", "--root", "/w"}))
+	assert.Equal(t, []string{"runtimes", "lock"}, order)
+	assert.Contains(t, h.out.String(), "ran cargo update --workspace in /w")
+	assert.NotContains(t, h.out.String(), "could not run")
+}
+
+func TestASyncThatStillCannotLockAfterTheRuntimesFails(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.reads(factory)
+
+	pins := []runtimecontroller.Pin{{Name: "rust", Version: "1.99.1"}}
+	unlocked := synccontroller.Report{
+		Root: "/w", Runtimes: pins, Unlocked: []string{"cargo update --workspace in /w: no network"},
+	}
+
+	h.sync.EXPECT().Sync(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(unlocked, nil).Once()
+	h.runtimes.EXPECT().Provision(mock.Anything, mock.Anything, "/w", "", pins).
+		Return(runtimecontroller.Report{}, nil).Once()
+	h.sync.EXPECT().Lock(mock.Anything, mock.Anything, "/w", "").Return(unlocked, nil).Once()
+
+	err := h.driver.Run(t.Context(), []string{"sync", "--root", "/w"})
+	require.ErrorIs(t, err, clidriver.ErrUnlocked)
+}
+
 func TestAFailedRuntimeProvisionStopsTheSync(t *testing.T) {
 	t.Parallel()
 

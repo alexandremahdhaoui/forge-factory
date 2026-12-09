@@ -153,12 +153,32 @@ func (d *Driver) runSync(ctx context.Context, f config.Factory, path, root strin
 		return err
 	}
 
-	if err := d.write(renderSync(report)); err != nil {
+	locksAgain := len(report.Unlocked) > 0 && d.runtimes != nil && len(report.Runtimes) > 0
+
+	shown := report
+	if locksAgain {
+		shown.Unlocked = nil
+	}
+
+	if err := d.write(renderSync(shown)); err != nil {
 		return err
 	}
 
 	if err := d.applyTooling(ctx, f, root, report); err != nil {
 		return err
+	}
+
+	if locksAgain {
+		withRuntimes, err := d.sync.Lock(ctx, f, root, "")
+		if err != nil {
+			return err
+		}
+
+		if err := d.write(renderSync(withRuntimes)); err != nil {
+			return err
+		}
+
+		report.Unlocked = withRuntimes.Unlocked
 	}
 
 	if err := d.refuseUnlocked(report); err != nil {

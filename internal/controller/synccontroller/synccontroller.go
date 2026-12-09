@@ -1314,7 +1314,8 @@ func (c *Controller) lock(ctx context.Context, commands []commandWire, report *R
 	for _, cmd := range commands {
 		what := cmd.Command + " " + strings.Join(cmd.Args, " ") + " in " + cmd.Dir
 
-		result, err := c.runner.RunEnv(ctx, cmd.Dir, cmd.Env, cmd.Command, cmd.Args...)
+		result, err := c.runner.RunEnv(
+			ctx, cmd.Dir, cmd.Env, c.workspaceToolchainCommand(report.Root, cmd.Command), cmd.Args...)
 
 		if err == nil && result.ExitCode != 0 {
 			err = fmt.Errorf("%w: exit %d: %s", ErrCommand, result.ExitCode, tail(result.Stderr))
@@ -1334,6 +1335,20 @@ func (c *Controller) lock(ctx context.Context, commands []commandWire, report *R
 	}
 
 	return nil
+}
+
+func (c *Controller) workspaceToolchainCommand(root, name string) string {
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return name
+	}
+
+	provisioned := filepath.Join(absRoot, ".forge", "bin", name)
+	if held, _ := c.fs.Exists(provisioned); !held {
+		return name
+	}
+
+	return provisioned
 }
 
 func (c *Controller) checkLanguage(
