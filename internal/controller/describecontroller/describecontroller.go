@@ -84,6 +84,18 @@ var rustArtifacts = map[string]map[string]rustBuild{
 			triple: "aarch64-unknown-linux-gnu",
 		},
 	},
+	"1.99.1": {
+		"linux/amd64": {
+			url:    "https://static.rust-lang.org/dist/2026-10-15/rust-1.99.1-x86_64-unknown-linux-gnu.tar.gz",
+			sha:    "aded4e6c1d580415e7b594a3080d8e23e9cbe06f159f97e300aa6875211f71bf",
+			triple: "x86_64-unknown-linux-gnu",
+		},
+		"linux/arm64": {
+			url:    "https://static.rust-lang.org/dist/2026-10-15/rust-1.99.1-aarch64-unknown-linux-gnu.tar.gz",
+			sha:    "703b190f0d723ae68985797f3bb5f62f01b1723f138464c6f30f32b766eb0abf",
+			triple: "aarch64-unknown-linux-gnu",
+		},
+	},
 }
 
 var rustStdArtifacts = map[string]map[string]rustBuild{
@@ -101,6 +113,23 @@ var rustStdArtifacts = map[string]map[string]rustBuild{
 		"x86_64-pc-windows-gnu": {
 			url:    "https://static.rust-lang.org/dist/2026-07-09/rust-std-1.97.0-x86_64-pc-windows-gnu.tar.gz",
 			sha:    "7ef19232b379616509007c7a8db45c4ee7031c22d9614fa2b7f18b2a30ff85fa",
+			triple: "x86_64-pc-windows-gnu",
+		},
+	},
+	"1.99.1": {
+		"x86_64-unknown-linux-gnu": {
+			url:    "https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-x86_64-unknown-linux-gnu.tar.gz",
+			sha:    "d1290c05994a59c029e562cb75be1bddc6fb11a4c501e1b7b0f61d119c6cbb12",
+			triple: "x86_64-unknown-linux-gnu",
+		},
+		"aarch64-unknown-linux-gnu": {
+			url:    "https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-aarch64-unknown-linux-gnu.tar.gz",
+			sha:    "32d1ddb44cd49d6497ab6a24f440d4286a20b2667fdf928b876f59c66d13d722",
+			triple: "aarch64-unknown-linux-gnu",
+		},
+		"x86_64-pc-windows-gnu": {
+			url:    "https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-x86_64-pc-windows-gnu.tar.gz",
+			sha:    "6546651238a3ac092b763511be524ca6eda6103e5d47342416923be1b3ce837c",
 			triple: "x86_64-pc-windows-gnu",
 		},
 	},

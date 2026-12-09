@@ -147,6 +147,26 @@ func TestRustPicksCarryTheTriple(t *testing.T) {
 	}, froms)
 }
 
+func TestEveryRustVersionAnswersBothLinuxHostsAndTheWindowsTarget(t *testing.T) {
+	t.Parallel()
+
+	for _, version := range []string{"1.97.0", "1.99.1"} {
+		for _, arch := range []string{"amd64", "arm64"} {
+			out, err := describecontroller.Rust{}.Describe(runtimetypes.Input{
+				Runtime: "rust", Version: version, OS: "linux", Arch: arch,
+				Targets: []string{"x86_64-pc-windows-gnu"},
+			})
+			require.NoError(t, err, "%s on %s", version, arch)
+			require.Len(t, out.Artifacts, 2)
+
+			for _, artifact := range out.Artifacts {
+				assert.Contains(t, artifact.URL, "-"+version+"-")
+				assert.Len(t, artifact.SHA256, 64)
+			}
+		}
+	}
+}
+
 func TestRustWithNoTargetsAnswersTheHostToolchainAlone(t *testing.T) {
 	t.Parallel()
 
