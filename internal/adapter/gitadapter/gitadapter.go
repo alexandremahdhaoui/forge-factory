@@ -15,6 +15,7 @@ type Git interface {
 	Init(ctx context.Context, dir string) error
 	Clone(ctx context.Context, url, dir string) error
 	IsRepo(ctx context.Context, dir string) (bool, error)
+	OriginURL(ctx context.Context, dir string) (string, error)
 	Add(ctx context.Context, dir, path string) error
 	Commit(ctx context.Context, dir, message string) error
 	HeadSHA(ctx context.Context, dir string) (string, error)
@@ -74,6 +75,15 @@ func (g *CLI) IsRepo(ctx context.Context, dir string) (bool, error) {
 	}
 
 	return res.ExitCode == 0, nil
+}
+
+func (g *CLI) OriginURL(ctx context.Context, dir string) (string, error) {
+	res, err := g.run(ctx, dir, "reading the origin of "+dir, "config", "--default", "", "--get", "remote.origin.url")
+	if err != nil {
+		return "", err
+	}
+
+	return strings.TrimSpace(res.Stdout), nil
 }
 
 func (g *CLI) Add(ctx context.Context, dir, path string) error {
@@ -144,8 +154,6 @@ func (g *CLI) Dirty(ctx context.Context, dir string) (bool, error) {
 	return strings.TrimSpace(res.Stdout) != "", nil
 }
 
-// Checkout moves a repo onto one commit. It refuses a dirty worktree, because
-// a checkout over uncommitted work destroys it with no undo.
 func (g *CLI) Checkout(ctx context.Context, dir, sha string) error {
 	dirty, err := g.Dirty(ctx, dir)
 	if err != nil {
@@ -167,11 +175,6 @@ func (g *CLI) Fetch(ctx context.Context, dir string) error {
 	return err
 }
 
-// LatestTag is the highest semver tag a checkout carries. A repo with no tag
-// answers empty rather than failing, because most members never carry one.
-// Show reads one file as it exists at a revision. A path the revision does
-// not carry is found false, never an error - the same shape the state
-// transport gives a missing record.
 func (g *CLI) Show(ctx context.Context, dir, rev, path string) (string, bool, error) {
 	res, err := g.runner.Run(ctx, dir, "git", "show", rev+":"+path)
 	if err != nil {
@@ -192,8 +195,6 @@ func (g *CLI) Show(ctx context.Context, dir, rev, path string) (string, bool, er
 	return res.Stdout, true, nil
 }
 
-// LsTree lists the entry names under one directory as it exists at a
-// revision. A directory the revision does not carry lists to nothing.
 func (g *CLI) LsTree(ctx context.Context, dir, rev, path string) ([]string, error) {
 	res, err := g.runner.Run(ctx, dir, "git", "ls-tree", "--name-only", rev, path+"/")
 	if err != nil {
@@ -223,8 +224,6 @@ func (g *CLI) LsTree(ctx context.Context, dir, rev, path string) ([]string, erro
 	return names, nil
 }
 
-// ResolveRev answers the commit sha a rev names - a tag, a branch, a sha, or
-// HEAD - in one clone.
 func (g *CLI) ResolveRev(ctx context.Context, dir, rev string) (string, error) {
 	res, err := g.run(ctx, dir, "resolving "+rev, "rev-parse", rev+"^{commit}")
 	if err != nil {
@@ -234,24 +233,18 @@ func (g *CLI) ResolveRev(ctx context.Context, dir, rev string) (string, error) {
 	return strings.TrimSpace(res.Stdout), nil
 }
 
-// WorktreeAdd materialises one commit of a clone into its own directory. One
-// clone serves every rev through cheap checkouts; nothing is ever shallow.
 func (g *CLI) WorktreeAdd(ctx context.Context, dir, sha, dest string) error {
 	_, err := g.run(ctx, dir, "adding worktree "+dest, "worktree", "add", "--detach", dest, sha)
 
 	return err
 }
 
-// WorktreePrune clears worktree registrations whose directories are gone.
-// A checkout deleted by hand leaves one behind, and git then refuses to
-// register the same path again.
 func (g *CLI) WorktreePrune(ctx context.Context, dir string) error {
 	_, err := g.run(ctx, dir, "pruning worktrees of "+dir, "worktree", "prune")
 
 	return err
 }
 
-// AheadBehind counts the commits a checkout is ahead of and behind a ref.
 func (g *CLI) AheadBehind(ctx context.Context, dir, ref string) (int, int, error) {
 	res, err := g.run(ctx, dir, "counting divergence",
 		"rev-list", "--left-right", "--count", "HEAD..."+ref)

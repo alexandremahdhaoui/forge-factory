@@ -14,6 +14,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/gitadapter"
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/lockadapter"
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/repoadapter"
+	"github.com/alexandremahdhaoui/forge-factory/internal/controller/addcontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/clonecontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/resolvecontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/revisioncontroller"
@@ -41,25 +42,15 @@ func main() {
 }
 
 func run(ctx context.Context, args []string) error {
-	// The enclosing workspace's pinned tooling joins PATH for this whole
-	// process tree, so engines and the forge boundary resolve provisioned
-	// binaries with no .envrc sourced.
 	if wd, err := os.Getwd(); err == nil {
 		ensureWorkspaceBin(wd)
 	}
 
 	fs := fsadapter.New()
 	git := gitadapter.New(execadapter.New())
-	// The effective version pins engine go-run fallbacks: a go-install build
-	// carries its module version in build info even when ldflags stamped
-	// nothing, so every engine matches the CLI that spawned it.
 	caller := engineadapter.NewMCPCaller(".", engineversion.GetEffectiveVersion(version), os.Stderr)
 
 	sync := synccontroller.New(caller, fs, repoadapter.New(fs), execadapter.New(),
-		// The reachability engine is wired here, in the composition root,
-		// and nowhere else. It enriches a failing resolution with whether
-		// the vulnerable code is in the build at all; when it is not
-		// provisioned the error simply carries one line fewer.
 		resolvecontroller.New(fs, git, time.Now,
 			resolvecontroller.WithReachability(resolvecontroller.RunVulncheckEngine)))
 
@@ -67,6 +58,7 @@ func run(ctx context.Context, args []string) error {
 		os.Stdout,
 		fs,
 		clonecontroller.New(fs, git),
+		addcontroller.New(fs, git),
 		sync,
 		revisioncontroller.New(caller, fs, git),
 		statuscontroller.New(fs, git),
@@ -79,11 +71,6 @@ func run(ctx context.Context, args []string) error {
 	return driver.Run(ctx, args)
 }
 
-// ensureWorkspaceBin puts the enclosing workspace's pinned tooling on this
-// process's PATH: it walks up from wd to the first directory carrying
-// forge-factory.yaml alongside a .forge/bin directory and prepends that bin
-// dir once. Aligned copy of forge's toolresolver.EnsureWorkspaceBin until
-// forge tags a release carrying the package - see FOLLOWUP.
 func ensureWorkspaceBin(wd string) {
 	dir := wd
 

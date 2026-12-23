@@ -48,6 +48,13 @@ packages:
     interfaces:
       Cloner:
 
+  github.com/alexandremahdhaoui/forge-factory/internal/controller/addcontroller:
+    config:
+      dir: internal/mocks/addcontrollermock
+      pkgname: addcontrollermock
+    interfaces:
+      Adder:
+
   github.com/alexandremahdhaoui/forge-factory/internal/controller/synccontroller:
     config:
       dir: internal/mocks/synccontrollermock

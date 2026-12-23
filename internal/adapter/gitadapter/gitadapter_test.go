@@ -56,6 +56,25 @@ func TestIsRepoReportsABrokenRunner(t *testing.T) {
 	require.ErrorIs(t, err, errBoom)
 }
 
+func TestOriginURLAnswersTheURLTheCloneRecorded(t *testing.T) {
+	r := execadaptermock.NewMockRunner(t)
+	r.EXPECT().Run(mock.Anything, "/repo", "git", "config", "--default", "", "--get", "remote.origin.url").
+		Return(ok("git@x:y.git\n"), nil).Once()
+
+	url, err := gitadapter.New(r).OriginURL(context.Background(), "/repo")
+	require.NoError(t, err)
+	require.Equal(t, "git@x:y.git", url)
+}
+
+func TestOriginURLReportsABrokenRunner(t *testing.T) {
+	r := execadaptermock.NewMockRunner(t)
+	r.EXPECT().Run(mock.Anything, "/repo", "git", "config", "--default", "", "--get", "remote.origin.url").
+		Return(execadapter.Result{}, errBoom).Once()
+
+	_, err := gitadapter.New(r).OriginURL(context.Background(), "/repo")
+	require.ErrorIs(t, err, errBoom)
+}
+
 func TestHeadSHAIsTrimmed(t *testing.T) {
 	r := execadaptermock.NewMockRunner(t)
 	r.EXPECT().Run(mock.Anything, "/repo", "git", "rev-parse", "HEAD").Return(ok("abc123\n"), nil).Once()

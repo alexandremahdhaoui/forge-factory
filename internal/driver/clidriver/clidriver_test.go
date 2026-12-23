@@ -18,6 +18,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/synccontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/toolingcontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/driver/clidriver"
+	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/addcontrollermock"
 	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/clonecontrollermock"
 	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/fsadaptermock"
 	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/revisioncontrollermock"
@@ -50,6 +51,7 @@ type harness struct {
 	out      *bytes.Buffer
 	fs       *fsadaptermock.MockFS
 	clone    *clonecontrollermock.MockCloner
+	add      *addcontrollermock.MockAdder
 	sync     *synccontrollermock.MockSyncer
 	revise   *revisioncontrollermock.MockReviser
 	state    *statuscontrollermock.MockStater
@@ -68,6 +70,7 @@ func newHarness(t *testing.T) *harness {
 		out:      &bytes.Buffer{},
 		fs:       fsadaptermock.NewMockFS(t),
 		clone:    clonecontrollermock.NewMockCloner(t),
+		add:      addcontrollermock.NewMockAdder(t),
 		sync:     synccontrollermock.NewMockSyncer(t),
 		revise:   revisioncontrollermock.NewMockReviser(t),
 		state:    statuscontrollermock.NewMockStater(t),
@@ -77,7 +80,7 @@ func newHarness(t *testing.T) *harness {
 		wrote:    map[string]string{},
 	}
 
-	h.driver = clidriver.New(h.out, h.fs, h.clone, h.sync, h.revise, h.state, h.runner, h.tooling, h.runtimes,
+	h.driver = clidriver.New(h.out, h.fs, h.clone, h.add, h.sync, h.revise, h.state, h.runner, h.tooling, h.runtimes,
 		func(code int) {
 			if h.exitCode != nil {
 				*h.exitCode = code
@@ -447,40 +450,6 @@ func TestBumpReportsADependencyNobodyDeclares(t *testing.T) {
 	assert.Contains(t, err.Error(), "the factory declares: go:sigs.k8s.io/yaml")
 }
 
-func TestAddAppendsAMemberAndSyncs(t *testing.T) {
-	t.Parallel()
-
-	h := newHarness(t)
-	h.reads(factory)
-	h.recordWrites()
-	h.expectSync()
-
-	err := h.driver.Run(t.Context(), []string{"add", "golden-two", "git@x:y.git", "go"})
-	require.NoError(t, err)
-	assert.Contains(t, h.wrote["forge-factory.yaml"], "golden-two")
-	assert.Contains(t, h.out.String(), "added")
-}
-
-func TestAddNeedsANameAURLAndALanguage(t *testing.T) {
-	t.Parallel()
-
-	h := newHarness(t)
-	h.reads(factory)
-
-	err := h.driver.Run(t.Context(), []string{"add", "golden-two", "git@x:y.git"})
-	require.ErrorIs(t, err, clidriver.ErrUsage)
-}
-
-func TestAddReportsAMemberAlreadyDeclared(t *testing.T) {
-	t.Parallel()
-
-	h := newHarness(t)
-	h.reads(factory)
-
-	err := h.driver.Run(t.Context(), []string{"add", "golden-go", "u", "go"})
-	require.ErrorIs(t, err, speccontroller.ErrExists)
-}
-
 func TestCheckoutPutsMembersOnTheirSHAsThenSyncs(t *testing.T) {
 	t.Parallel()
 
@@ -613,7 +582,7 @@ func TestAReportThatCannotBePrintedIsAnError(t *testing.T) {
 	fs.EXPECT().ReadFile("forge-factory.yaml").Return([]byte(factory), nil).Once()
 
 	driver := clidriver.New(brokenWriter{}, fs,
-		clonecontrollermock.NewMockCloner(t),
+		clonecontrollermock.NewMockCloner(t), addcontrollermock.NewMockAdder(t),
 		synccontrollermock.NewMockSyncer(t), revisioncontrollermock.NewMockReviser(t),
 		statuscontrollermock.NewMockStater(t), nil, nil, nil, func(int) {})
 
@@ -674,7 +643,7 @@ func TestALockReportThatCannotBePrintedIsAnError(t *testing.T) {
 		Return(synccontroller.Report{Root: "/w"}, nil).Once()
 
 	driver := clidriver.New(brokenWriter{}, fs,
-		clonecontrollermock.NewMockCloner(t), sync,
+		clonecontrollermock.NewMockCloner(t), addcontrollermock.NewMockAdder(t), sync,
 		revisioncontrollermock.NewMockReviser(t), statuscontrollermock.NewMockStater(t),
 		nil, nil, nil, func(int) {})
 
@@ -799,18 +768,6 @@ func TestSyncPrintsTheResolverNotes(t *testing.T) {
 
 	require.NoError(t, h.driver.Run(t.Context(), []string{"sync", "--root", "/w"}))
 	assert.Contains(t, h.out.String(), "note: soft pin go:x")
-}
-
-func TestAddReportsAFailedWrite(t *testing.T) {
-	t.Parallel()
-
-	h := newHarness(t)
-	h.reads(factory)
-	failed := errors.New("disk full")
-	h.fs.EXPECT().WriteFile(mock.Anything, mock.Anything).Return(failed).Once()
-
-	err := h.driver.Run(t.Context(), []string{"add", "golden-two", "git@x:y.git", "go"})
-	require.ErrorIs(t, err, failed)
 }
 
 func TestRegisterHeadClearsThePinnedRevision(t *testing.T) {

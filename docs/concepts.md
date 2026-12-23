@@ -9,7 +9,7 @@ forge-factory owns what a workspace is made of and what version everything agree
 | Verb | Does |
 |---|---|
 | `sync` | Materialise every generated file from the factory plus each repo's forge.yaml |
-| `add <name> <url> <language...>` | Add a member, then sync |
+| `add <name> <url> [language...]` | Clone a repository, declare it in the root forge-factory.yaml and in its source, then sync |
 | `bump <dependency> <version>` | Rewrite one version line, then sync |
 | `checkout <revision>` | Read a revision from the state engine, put every member on its SHA, then sync |
 | `status` | Report what on disk disagrees with the factory |
@@ -34,6 +34,14 @@ Every pin carries a reason - a pin without one is a config error, not a warning.
 forge-factory.yaml declares members, shared dependency versions, a language engine per language, and optionally a state engine.
 
 Membership was declared five times before this and none of the five agreed. One file is the source and every other list is generated from it.
+
+### Adding a member
+
+forge-factory add clones a repository and writes the same entry into two files. The first file is the source, workspace/forge-factory.yaml inside the factory repository. The second file is the root copy, forge-factory.yaml at the workspace root.
+
+add changes no file when the clone fails. add takes no language for a repository that needs no manifest, such as a state repository.
+add finds the source by looking for workspace/forge-factory.yaml in every declared member, and exactly one member must contain it. add refuses when the source and the root copy differ. add also refuses a declared name, a declared url, and an existing folder that is not a clone of the url.
+add commits nothing. Commit the source in the factory repository to give the new member to other machines.
 
 ### Generated files are gitignored
 

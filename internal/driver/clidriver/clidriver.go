@@ -13,6 +13,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/distadapter"
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/fsadapter"
+	"github.com/alexandremahdhaoui/forge-factory/internal/controller/addcontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/clonecontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/resolvecontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/revisioncontroller"
@@ -31,7 +32,8 @@ var (
 	ErrUsage = errors.New(
 		"usage: forge-factory <clone|sync|lock|take|add|bump|checkout|status|validate|run|bootstrap|cache> [args] " +
 			"[--config path] [--root dir] [--offline] [--register-head]")
-	ErrDrift = errors.New("the workspace disagrees with the factory")
+	ErrDrift       = errors.New("the workspace disagrees with the factory")
+	ErrNotRootCopy = errors.New("add edits the root copy and its source, and no other factory file")
 
 	ErrUnlocked = errors.New("the files were written and the dependency closure did not resolve")
 
@@ -45,6 +47,7 @@ type Driver struct {
 	out         io.Writer
 	fs          fsadapter.FS
 	clone       clonecontroller.Cloner
+	add         addcontroller.Adder
 	sync        synccontroller.Syncer
 	revise      revisioncontroller.Reviser
 	state       statuscontroller.Stater
@@ -58,6 +61,7 @@ func New(
 	out io.Writer,
 	fs fsadapter.FS,
 	clone clonecontroller.Cloner,
+	add addcontroller.Adder,
 	sync synccontroller.Syncer,
 	revise revisioncontroller.Reviser,
 	state statuscontroller.Stater,
@@ -67,7 +71,7 @@ func New(
 	exit func(int),
 ) *Driver {
 	return &Driver{
-		out: out, fs: fs, clone: clone, sync: sync,
+		out: out, fs: fs, clone: clone, add: add, sync: sync,
 		revise: revise, state: state, run: run, tooling: tooling,
 		runtimes: runtimes, exit: exit,
 	}
@@ -108,7 +112,7 @@ func (d *Driver) Run(ctx context.Context, args []string) error {
 	case "status":
 		return d.runStatus(ctx, f, root)
 	case "add":
-		return d.runAdd(ctx, path, root, rest)
+		return d.runAdd(ctx, f, path, root, rest)
 	case "bump":
 		return d.runBump(ctx, f, path, root, rest)
 	case "checkout":
@@ -545,37 +549,55 @@ func (d *Driver) runStatus(ctx context.Context, f config.Factory, root string) e
 	return nil
 }
 
-func (d *Driver) runAdd(ctx context.Context, path, root string, rest []string) error {
-	if len(rest) < 3 {
-		return fmt.Errorf("add takes a name, a url and at least one language: %w", ErrUsage)
+func (d *Driver) runAdd(ctx context.Context, f config.Factory, path, root string, rest []string) error {
+	if len(rest) < 2 {
+		return fmt.Errorf("add takes a name, a url and any number of languages: %w", ErrUsage)
+	}
+
+	if rootCopy := filepath.Join(root, addcontroller.RootCopy); !samePath(path, rootCopy) {
+		return fmt.Errorf("%w: --config names %s and the root copy is %s", ErrNotRootCopy, path, rootCopy)
 	}
 
 	repo := config.Repo{Name: rest[0], URL: rest[1], Languages: rest[2:]}
 
-	raw, err := d.fs.ReadFile(path)
+	report, err := d.add.Add(ctx, f, root, repo)
 	if err != nil {
 		return err
 	}
 
-	next, edit, err := speccontroller.Add(raw, repo)
-	if err != nil {
+	if err := d.write(renderAdd(repo, report)); err != nil {
 		return err
 	}
 
-	if err := d.fs.WriteFile(path, next); err != nil {
-		return err
+	f.Repos = append(f.Repos, repo)
+
+	return d.runSync(ctx, f, path, root)
+}
+
+func samePath(a, b string) bool {
+	absolute, err := filepath.Abs(a)
+
+	return err == nil && absolute == b
+}
+
+func renderAdd(repo config.Repo, report addcontroller.Report) string {
+	var b strings.Builder
+
+	fmt.Fprintf(&b, "added %s\n", repo.Name)
+
+	if report.Cloned {
+		fmt.Fprintf(&b, "  cloned %s\n", repo.URL)
+	} else {
+		fmt.Fprintf(&b, "  kept the clone that was already there\n")
 	}
 
-	if err := d.write(fmt.Sprintf("%s:%d added\n%s\n", path, edit.Line, edit.Now)); err != nil {
-		return err
+	for _, edit := range report.Edits {
+		fmt.Fprintf(&b, "  edited %s:%d\n", edit.Path, edit.Line)
 	}
 
-	updated, err := config.Parse(next)
-	if err != nil {
-		return err
-	}
+	fmt.Fprintf(&b, "%s\n", report.Entry)
 
-	return d.runSync(ctx, updated, path, root)
+	return b.String()
 }
 
 func (d *Driver) runBump(
@@ -857,6 +879,9 @@ Usage:
 
 Workspace:
   clone                        Fetch every member the factory names, then sync
+  add <name> <url> [language...]
+                               Clone a repository, declare it in the root
+                               forge-factory.yaml and in its source, then sync
   sync                         Regenerate every workspace file and manifest;
                                resolve versions; provision the toolchain
   take <file>                  Give a hand edited rendered file back to the
@@ -865,7 +890,6 @@ Workspace:
   validate                     Describe what the factory file declares
 
 Versions:
-  add <eco>:<pkg>              Declare a dependency; the register answers its version
   bump <eco>:<pkg> <version>   Move a verbatim-pinned version
   checkout <revision>          Pin the workspace to a proven revision
 

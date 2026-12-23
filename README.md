@@ -8,6 +8,8 @@ bumping a shared dependency cost a pull request in every repo.
 
 ```sh
 forge-factory sync
+forge-factory add my-tool git@github.com:me/my-tool.git go
+forge-factory add my-state git@github.com:me/my-state.git
 forge-factory bump go:github.com/stretchr/testify v1.12.0
 forge-factory status
 ```
