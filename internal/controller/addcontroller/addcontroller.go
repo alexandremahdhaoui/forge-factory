@@ -23,8 +23,8 @@ var (
 	ErrNoSource     = errors.New("no member contains " + Source)
 	ErrManySources  = errors.New("more than one member contains " + Source)
 	ErrCopiesDiffer = errors.New("the factory file and its source differ")
-	ErrNotARepo     = errors.New("the folder already exists and is not a git repository")
-	ErrOtherOrigin  = errors.New("the folder already exists and has a different origin")
+	ErrNotARepo     = errors.New("the directory already exists and is not a git repository")
+	ErrOtherOrigin  = errors.New("the directory already exists and has a different origin")
 	ErrHalfDeclared = errors.New("the source declares the member and the root copy does not")
 )
 
@@ -113,8 +113,8 @@ func (c *Controller) findSource(f config.Factory, root string) (string, error) {
 	switch len(paths) {
 	case 0:
 		return "", fmt.Errorf(
-			"%w. The factory repository must be a declared member and its folder must exist in %s. "+
-				"Run forge-factory clone if the folder is missing. Declare the factory repository by hand if it is no member",
+			"%w. The factory repository must be a declared member and its directory must exist in %s. "+
+				"Run forge-factory clone if the directory is missing. Declare the factory repository by hand if it is no member",
 			ErrNoSource, root)
 	case 1:
 		return paths[0], nil
@@ -148,7 +148,7 @@ func (c *Controller) readEqualCopies(source, rootCopy string) ([]byte, error) {
 func (c *Controller) ensureClone(ctx context.Context, repo config.Repo, dir string) (bool, error) {
 	exists, err := c.fs.Exists(dir)
 	if err != nil {
-		return false, fmt.Errorf("inspecting the folder of %s: %w", repo.Name, err)
+		return false, fmt.Errorf("inspecting the directory of %s: %w", repo.Name, err)
 	}
 
 	if !exists {
@@ -161,11 +161,11 @@ func (c *Controller) ensureClone(ctx context.Context, repo config.Repo, dir stri
 
 	isRepo, err := c.fs.Exists(filepath.Join(dir, ".git"))
 	if err != nil {
-		return false, fmt.Errorf("inspecting the folder of %s: %w", repo.Name, err)
+		return false, fmt.Errorf("inspecting the directory of %s: %w", repo.Name, err)
 	}
 
 	if !isRepo {
-		return false, fmt.Errorf("%w: %s. Move the folder away, then run add again", ErrNotARepo, dir)
+		return false, fmt.Errorf("%w: %s. Move the directory away, then run add again", ErrNotARepo, dir)
 	}
 
 	origin, err := c.git.OriginURL(ctx, dir)

@@ -68,7 +68,7 @@ concepts:
       add finds the source by looking for workspace/forge-factory.yaml in every
       declared member, and exactly one member must contain it. add refuses when
       the source and the root copy differ. add also refuses a declared name, a
-      declared url, and an existing folder that is not a clone of the url.
+      declared url, and an existing directory that is not a clone of the url.
 
       add commits nothing. Commit the source in the factory repository to give
       the new member to other machines.

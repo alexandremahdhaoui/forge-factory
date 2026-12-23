@@ -163,7 +163,7 @@ func TestAddNamesEveryMemberThatContainsASource(t *testing.T) {
 	d.requireNoEdit(t)
 }
 
-func TestAddIgnoresASourceInAFolderThatIsNoMember(t *testing.T) {
+func TestAddIgnoresASourceInADirectoryThatIsNoMember(t *testing.T) {
 	t.Parallel()
 
 	d := newDisk(t)
@@ -187,7 +187,7 @@ func TestAddNamesBothFilesWhenTheSourceAndTheRootCopyDiffer(t *testing.T) {
 	assert.Equal(t, factory, d.read(t, d.rootCopy))
 }
 
-func TestAddKeepsAFolderThatIsAlreadyACloneOfTheRepository(t *testing.T) {
+func TestAddKeepsADirectoryThatIsAlreadyACloneOfTheRepository(t *testing.T) {
 	t.Parallel()
 
 	d := newDisk(t)
@@ -201,7 +201,7 @@ func TestAddKeepsAFolderThatIsAlreadyACloneOfTheRepository(t *testing.T) {
 	assert.Contains(t, d.read(t, d.source), "golden-two")
 }
 
-func TestAddRefusesAFolderWithADifferentOrigin(t *testing.T) {
+func TestAddRefusesADirectoryWithADifferentOrigin(t *testing.T) {
 	t.Parallel()
 
 	d := newDisk(t)
@@ -216,7 +216,7 @@ func TestAddRefusesAFolderWithADifferentOrigin(t *testing.T) {
 	d.requireNoEdit(t)
 }
 
-func TestAddRefusesAFolderThatIsNoGitRepository(t *testing.T) {
+func TestAddRefusesADirectoryThatIsNoGitRepository(t *testing.T) {
 	t.Parallel()
 
 	d := newDisk(t)
@@ -243,11 +243,11 @@ func TestAddReportsEveryDiskFailureByItsAction(t *testing.T) {
 	t.Parallel()
 
 	const (
-		root     = "/w"
-		rootCopy = "/w/forge-factory.yaml"
-		source   = "/w/golden-factory/workspace/forge-factory.yaml"
-		other    = "/w/golden-go/workspace/forge-factory.yaml"
-		folder   = "/w/golden-two"
+		root      = "/w"
+		rootCopy  = "/w/forge-factory.yaml"
+		source    = "/w/golden-factory/workspace/forge-factory.yaml"
+		other     = "/w/golden-go/workspace/forge-factory.yaml"
+		directory = "/w/golden-two"
 	)
 
 	calls := []struct {
@@ -266,11 +266,11 @@ func TestAddReportsEveryDiskFailureByItsAction(t *testing.T) {
 		{"reading the root copy", func(fs *fsadaptermock.MockFS, err error) {
 			fs.EXPECT().ReadFile(rootCopy).Return([]byte(factory), err).Once()
 		}},
-		{"inspecting the folder of golden-two", func(fs *fsadaptermock.MockFS, err error) {
-			fs.EXPECT().Exists(folder).Return(true, err).Once()
+		{"inspecting the directory of golden-two", func(fs *fsadaptermock.MockFS, err error) {
+			fs.EXPECT().Exists(directory).Return(true, err).Once()
 		}},
-		{"inspecting the folder of golden-two", func(fs *fsadaptermock.MockFS, err error) {
-			fs.EXPECT().Exists(folder+"/.git").Return(true, err).Once()
+		{"inspecting the directory of golden-two", func(fs *fsadaptermock.MockFS, err error) {
+			fs.EXPECT().Exists(directory+"/.git").Return(true, err).Once()
 		}},
 		{"to the source", func(fs *fsadaptermock.MockFS, err error) {
 			fs.EXPECT().WriteFile(source, mock.Anything).Return(err).Once()
@@ -287,7 +287,7 @@ func TestAddReportsEveryDiskFailureByItsAction(t *testing.T) {
 
 		fs := fsadaptermock.NewMockFS(t)
 		git := gitadaptermock.NewMockGit(t)
-		git.EXPECT().OriginURL(mock.Anything, folder).Return(newRepo.URL, nil).Maybe()
+		git.EXPECT().OriginURL(mock.Anything, directory).Return(newRepo.URL, nil).Maybe()
 
 		for i := range failing {
 			calls[i].expect(fs, nil)
