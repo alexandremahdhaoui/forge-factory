@@ -34,8 +34,9 @@ const (
 )
 
 var (
-	ErrLanguage = errors.New("an engine speaks a different language than its alias claims")
-	ErrCommand  = errors.New("a command an engine asked for failed")
+	ErrNotCloned = errors.New("a declared member is not cloned")
+	ErrLanguage  = errors.New("an engine speaks a different language than its alias claims")
+	ErrCommand   = errors.New("a command an engine asked for failed")
 
 	ErrDiffersFromLastRender = errors.New("a rendered file differs from the last render")
 	ErrNotRendered           = errors.New("forge-factory renders no such file")
@@ -137,6 +138,10 @@ func New(
 func (c *Controller) Sync(ctx context.Context, f config.Factory, root, only string) (Report, error) {
 	f = restrictTo(f, only)
 
+	if err := c.requireClones(f, root); err != nil {
+		return Report{}, err
+	}
+
 	report := Report{
 		Root:     root,
 		Written:  []string{},
@@ -218,6 +223,28 @@ func (c *Controller) Sync(ctx context.Context, f config.Factory, root, only stri
 	}
 
 	return report, nil
+}
+
+func (c *Controller) requireClones(f config.Factory, root string) error {
+	var absent []string
+
+	for _, repo := range f.Repos {
+		cloned, err := c.fs.Exists(filepath.Join(root, repo.Name, ".git"))
+		if err != nil {
+			return fmt.Errorf("inspecting the directory of %s: %w", repo.Name, err)
+		}
+
+		if !cloned {
+			absent = append(absent, repo.Name)
+		}
+	}
+
+	if len(absent) == 0 {
+		return nil
+	}
+
+	return fmt.Errorf("%w. sync changed no file in %s. Members without a clone: %s. Run: forge-factory clone",
+		ErrNotCloned, root, strings.Join(absent, ", "))
 }
 
 type unregistered []error

@@ -8,6 +8,7 @@ forge-factory owns what a workspace is made of and what version everything agree
 
 | Verb | Does |
 |---|---|
+| `clone` | Clone every declared member that is not cloned yet, then sync |
 | `sync` | Materialise every generated file from the factory plus each repo's forge.yaml |
 | `add <name> <url> [language...]` | Clone a repository, declare it in the root forge-factory.yaml and in its source, then sync |
 | `bump <dependency> <version>` | Rewrite one version line in the root forge-factory.yaml and in its source, then sync |
@@ -49,6 +50,13 @@ A workspace holds the factory file two times. The source is workspace/forge-fact
 
 add, bump and sync --prune-pins write the same content into both files. These commands find the source by looking for workspace/forge-factory.yaml in every declared member, and exactly one member must contain the source. These commands change no file when the source is missing, when more than one member contains a source, or when the source and the root copy differ.
 These commands commit nothing. Commit the source in the factory repository to give the change to other machines.
+
+### A declared member that is not cloned
+
+sync refuses a workspace when the directory of a declared member contains no git repository. The message names every such member. Run forge-factory clone to fetch these members.
+
+sync changes no file and creates no directory when sync refuses.
+clone keeps a directory only when the directory is a git repository whose origin is the declared url. clone names every other existing directory and clones nothing until that directory is moved away. clone deletes nothing.
 
 ### Generated files are gitignored
 

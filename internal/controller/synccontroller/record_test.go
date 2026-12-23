@@ -389,6 +389,8 @@ func synced(t *testing.T) (string, *synccontroller.Controller, *execadaptermock.
 
 	root := t.TempDir()
 	member := filepath.Join(root, "golden-go")
+	require.NoError(t, os.MkdirAll(filepath.Join(member, ".git"), 0o750))
+
 	caller := engineadaptermock.NewMockCaller(t)
 	repos := repoadaptermock.NewMockReader(t)
 	runner := execadaptermock.NewMockRunner(t)

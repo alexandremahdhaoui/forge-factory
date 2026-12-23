@@ -92,6 +92,7 @@ type harness struct {
 	record           []byte
 	recordWriteErr   error
 	provisioned      map[string]bool
+	notCloned        map[string]bool
 }
 
 func newHarness(t *testing.T) *harness {
@@ -118,6 +119,10 @@ func newHarness(t *testing.T) *harness {
 
 		return nil, errors.New("no manifest yet")
 	}).Maybe()
+
+	h.fs.EXPECT().Exists(mock.MatchedBy(func(path string) bool {
+		return strings.HasSuffix(path, "/.git")
+	})).RunAndReturn(func(path string) (bool, error) { return !h.notCloned[path], nil }).Maybe()
 
 	h.fs.EXPECT().Exists(mock.MatchedBy(func(path string) bool {
 		return strings.Contains(path, "/.forge/bin/")
@@ -239,6 +244,47 @@ func (h *harness) answers(uri, tool string, payload any) {
 
 			return json.Unmarshal(raw, out)
 		}).Once()
+}
+
+func TestSyncNamesEveryMemberThatIsNotClonedAndWritesNothing(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.notCloned = map[string]bool{"/w/golden-go/.git": true, "/w/golden-rust/.git": true}
+
+	_, err := h.c.Sync(t.Context(), parse(t, twoLanguageFactory), "/w", "")
+	require.ErrorIs(t, err, synccontroller.ErrNotCloned)
+	assert.Contains(t, err.Error(), "golden-go, golden-rust")
+	assert.Contains(t, err.Error(), "Run: forge-factory clone")
+	assert.Empty(t, h.wrote)
+}
+
+func TestSyncOfOneMemberIgnoresAnotherMemberThatIsNotCloned(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.notCloned = map[string]bool{"/w/golden-rust/.git": true}
+	h.envrcExists(t, true)
+	h.identityAnswers()
+	h.answers("forge://example.com/lang-go", "language", map[string]any{"language": "go"})
+	h.answers("forge://example.com/lang-go", "render", map[string]any{"files": []map[string]any{}})
+	h.recordWrites()
+
+	_, err := h.c.Sync(t.Context(), parse(t, twoLanguageFactory), "/w", "golden-go")
+	require.NoError(t, err)
+}
+
+func TestSyncReportsAMemberThatCannotBeInspected(t *testing.T) {
+	t.Parallel()
+
+	fs := fsadaptermock.NewMockFS(t)
+	fs.EXPECT().Exists("/w/golden-go/.git").Return(false, assert.AnError).Once()
+
+	c := synccontroller.New(nil, fs, nil, nil, passthrough{})
+
+	_, err := c.Sync(t.Context(), parse(t, factory), "/w", "")
+	require.ErrorIs(t, err, assert.AnError)
+	assert.Contains(t, err.Error(), "inspecting the directory of golden-go")
 }
 
 func TestSyncWritesWhatTheEngineAsksForAndIgnoresIt(t *testing.T) {
@@ -1896,6 +1942,7 @@ func TestAFailedGeneratedRecordFailsTheSync(t *testing.T) {
 	answersOnce(t, caller, map[string]any{"language": "go"})
 	answersOnce(t, caller, map[string]any{"files": []any{}})
 	fs.EXPECT().ReadFile(mock.Anything).Return(nil, errors.New("absent")).Maybe()
+	fs.EXPECT().Exists("/w/golden-go/.git").Return(true, nil).Once()
 	fs.EXPECT().Exists(mock.Anything).Return(false, nil).Maybe()
 	fs.EXPECT().WriteFile(mock.MatchedBy(func(path string) bool {
 		return !strings.HasSuffix(path, "/.forge/factory-generated.json")

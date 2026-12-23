@@ -105,6 +105,10 @@ func workspace(t *testing.T) string {
 	write(t, filepath.Join(root, "sample-go", "go.mod"), sampleGoMod)
 	writeRustPackage(t, root, "sample-rust")
 
+	for _, name := range []string{"sample-go", "sample-rust", "sample-web"} {
+		gitInit(t, filepath.Join(root, name))
+	}
+
 	return root
 }
 
@@ -295,6 +299,7 @@ func TestValidateDescribesTheFactoryWithoutTouchingDisk(t *testing.T) {
 
 func TestStatusReportsMembersThatAreNotCheckedOut(t *testing.T) {
 	root := workspace(t)
+	require.NoError(t, os.RemoveAll(filepath.Join(root, "sample-go", ".git")))
 
 	out, err := run(t, root, "status")
 	require.Error(t, err, "status fails when the workspace disagrees, so a gate can use it")
@@ -303,10 +308,6 @@ func TestStatusReportsMembersThatAreNotCheckedOut(t *testing.T) {
 
 func TestStatusAgreesOnceEveryMemberIsARepo(t *testing.T) {
 	root := workspace(t)
-
-	for _, name := range []string{"sample-go", "sample-rust", "sample-web"} {
-		gitInit(t, filepath.Join(root, name))
-	}
 
 	out := mustRun(t, root, "status")
 	assert.Contains(t, out, "sample-go")
@@ -399,7 +400,6 @@ func TestCheckoutPutsAMemberOnItsProvenSHA(t *testing.T) {
 
 	root := workspace(t)
 	repo := filepath.Join(root, "sample-go")
-	gitInit(t, repo)
 
 	first := headSHA(t, repo)
 
@@ -433,7 +433,6 @@ func TestCheckoutRestoresTheRevisionsDependencyLocks(t *testing.T) {
 
 	root := workspace(t)
 	repo := filepath.Join(root, "sample-go")
-	gitInit(t, repo)
 
 	sha := headSHA(t, repo)
 	store := filepath.Join(root, "state")
@@ -475,7 +474,6 @@ func TestCheckoutRefusesToDestroyUncommittedWork(t *testing.T) {
 
 	root := workspace(t)
 	repo := filepath.Join(root, "sample-go")
-	gitInit(t, repo)
 
 	first := headSHA(t, repo)
 

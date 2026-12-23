@@ -23,9 +23,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// buildToyProvider puts the fixture provider engine beside the real
-// binaries, once for the whole suite - it resolves by name on PATH exactly
-// as factory-fetch and factory-install do.
 var buildToyProvider = sync.OnceValue(func() error {
 	cmd := exec.Command("go", "build", "-o", binDir, "./test/e2e/testdata/toy-provider")
 	cmd.Dir = repoRoot()
@@ -34,8 +31,6 @@ var buildToyProvider = sync.OnceValue(func() error {
 	return cmd.Run()
 })
 
-// toyArchive builds the runtime's tar.gz: one executable that proves it ran
-// from the store, plus the env file's variable.
 func toyArchive(t *testing.T) []byte {
 	t.Helper()
 
@@ -62,10 +57,6 @@ func toyArchive(t *testing.T) []byte {
 	return gzBuf.Bytes()
 }
 
-// runtimeWorkspace stands up a factory declaring one runtime served by the
-// fixture provider, with the fetch engine's rewrite pointing the upstream
-// url at the given mirror - the exact mirror mechanism a restricted
-// environment declares.
 func runtimeWorkspace(t *testing.T, mirror string, archive []byte, prereqs string) string {
 	t.Helper()
 
@@ -131,14 +122,11 @@ toolchain:
 	write(t, filepath.Join(root, "forge-factory.yaml"), factory)
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "sample-spec"), 0o755))
 	write(t, filepath.Join(root, "sample-spec", "forge.yaml"), "name: sample-spec\n")
+	gitInit(t, filepath.Join(root, "sample-spec"))
 
 	return root
 }
 
-// The whole lifecycle against real engines over real MCP: the provider
-// describes, the fetch engine pulls hash-verified bytes through the mirror
-// rewrite, the install engine lays them out contained, and the store's
-// executable answers from the workspace's .forge/bin with its env set.
 func TestSyncProvisionsADeclaredRuntime(t *testing.T) {
 	archive := toyArchive(t)
 
@@ -152,8 +140,6 @@ func TestSyncProvisionsADeclaredRuntime(t *testing.T) {
 	out := mustRun(t, root, "sync")
 	assert.Contains(t, out, "installed toygo@1.0.0")
 
-	// The exposed executable runs from the store, and the managed .envrc
-	// block sources the composed environment.
 	bin := filepath.Join(root, ".forge", "bin", "toygo")
 	envrc := read(t, filepath.Join(root, "sample-spec", ".envrc"))
 	require.Contains(t, envrc, ".forge/env")
@@ -165,15 +151,11 @@ func TestSyncProvisionsADeclaredRuntime(t *testing.T) {
 	assert.Contains(t, string(probe), filepath.Join("store", "runtimes", "toygo@1.0.0"),
 		"TOY_HOME points into the content-addressed store")
 
-	// A second sync converges: the store is warm, nothing is fetched, and
-	// the report says reused.
 	again := mustRun(t, root, "sync")
-	assert.Contains(t, again, "reused toygo@1.0.0")
+	assert.Contains(t, again, "reused toygo@1.0.0", "a second sync fetches nothing")
 	assert.NotContains(t, again, "installed toygo@1.0.0")
 }
 
-// Bytes that do not hash to the description's pin are refused loud and the
-// store stays empty - the mirror needs no trust because the hash decides.
 func TestATamperedRuntimeArchiveIsRefused(t *testing.T) {
 	archive := toyArchive(t)
 
@@ -188,7 +170,6 @@ func TestATamperedRuntimeArchiveIsRefused(t *testing.T) {
 	require.Error(t, err, out)
 	assert.Contains(t, out, "refusing")
 
-	// Only the advisory lock file may exist; no runtime directory landed.
 	entries, _ := os.ReadDir(filepath.Join(root, "store", "runtimes"))
 	for _, e := range entries {
 		assert.False(t, e.IsDir(), "nothing may land from bytes that failed the pin: %s", e.Name())
@@ -196,8 +177,6 @@ func TestATamperedRuntimeArchiveIsRefused(t *testing.T) {
 	}
 }
 
-// A prerequisite nothing satisfies fails before anything downloads, naming
-// the capability, the reason and the avenues.
 func TestAMissingRuntimePrerequisiteFailsTheSyncLoud(t *testing.T) {
 	archive := toyArchive(t)
 
@@ -221,9 +200,6 @@ func TestAMissingRuntimePrerequisiteFailsTheSyncLoud(t *testing.T) {
 	assert.Zero(t, served, "a doomed provision downloads nothing")
 }
 
-// The e2e run must never see this test leak PATH state between cases; the
-// provisioner prepends the workspace bin to the test process's own exec'd
-// child only, so the suite's PATH is untouched by design - pinned here.
 func TestProvisioningDoesNotMutateTheSuitePath(t *testing.T) {
 	before := os.Getenv("PATH")
 

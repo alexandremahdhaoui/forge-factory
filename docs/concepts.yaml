@@ -5,6 +5,8 @@ summary: >-
   one place and nowhere else.
 
 verbs:
+  - name: clone
+    summary: Clone every declared member that is not cloned yet, then sync
   - name: sync
     summary: Materialise every generated file from the factory plus each repo's forge.yaml
   - name: add
@@ -80,6 +82,18 @@ concepts:
 
       These commands commit nothing. Commit the source in the factory repository
       to give the change to other machines.
+
+  - name: A declared member that is not cloned
+    summary: >-
+      sync refuses a workspace when the directory of a declared member contains
+      no git repository. The message names every such member. Run forge-factory
+      clone to fetch these members.
+    detail: >-
+      sync changes no file and creates no directory when sync refuses.
+
+      clone keeps a directory only when the directory is a git repository whose
+      origin is the declared url. clone names every other existing directory and
+      clones nothing until that directory is moved away. clone deletes nothing.
 
   - name: Generated files are gitignored
     summary: >-

@@ -215,8 +215,8 @@ func newMergedWorkspace(t *testing.T) *mergedWorkspace {
 	w := &mergedWorkspace{root: t.TempDir()}
 	member := filepath.Join(w.root, "golden-go")
 
-	require.NoError(t, os.MkdirAll(member, 0o750))
-	require.NoError(t, os.MkdirAll(filepath.Join(w.root, "golden-rust"), 0o750))
+	require.NoError(t, os.MkdirAll(filepath.Join(member, ".git"), 0o750))
+	require.NoError(t, os.MkdirAll(filepath.Join(w.root, "golden-rust", ".git"), 0o750))
 	w.write(t, w.goMod(), memberGoModBeforeTheFactory)
 
 	caller := engineadaptermock.NewMockCaller(t)
