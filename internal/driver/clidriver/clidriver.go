@@ -15,6 +15,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/fsadapter"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/addcontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/clonecontroller"
+	"github.com/alexandremahdhaoui/forge-factory/internal/controller/copiescontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/resolvecontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/revisioncontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/runcontroller"
@@ -32,8 +33,7 @@ var (
 	ErrUsage = errors.New(
 		"usage: forge-factory <clone|sync|lock|take|add|bump|checkout|status|validate|run|bootstrap|cache> [args] " +
 			"[--config path] [--root dir] [--offline] [--register-head]")
-	ErrDrift       = errors.New("the workspace disagrees with the factory")
-	ErrNotRootCopy = errors.New("add edits the root copy and its source, and no other factory file")
+	ErrDrift = errors.New("the workspace disagrees with the factory")
 
 	ErrUnlocked = errors.New("the files were written and the dependency closure did not resolve")
 
@@ -48,6 +48,7 @@ type Driver struct {
 	fs          fsadapter.FS
 	clone       clonecontroller.Cloner
 	add         addcontroller.Adder
+	copies      copiescontroller.Keeper
 	sync        synccontroller.Syncer
 	revise      revisioncontroller.Reviser
 	state       statuscontroller.Stater
@@ -62,6 +63,7 @@ func New(
 	fs fsadapter.FS,
 	clone clonecontroller.Cloner,
 	add addcontroller.Adder,
+	copies copiescontroller.Keeper,
 	sync synccontroller.Syncer,
 	revise revisioncontroller.Reviser,
 	state statuscontroller.Stater,
@@ -71,7 +73,7 @@ func New(
 	exit func(int),
 ) *Driver {
 	return &Driver{
-		out: out, fs: fs, clone: clone, add: add, sync: sync,
+		out: out, fs: fs, clone: clone, add: add, copies: copies, sync: sync,
 		revise: revise, state: state, run: run, tooling: tooling,
 		runtimes: runtimes, exit: exit,
 	}
@@ -152,6 +154,17 @@ func renderClone(report clonecontroller.Report) string {
 }
 
 func (d *Driver) runSync(ctx context.Context, f config.Factory, path, root string) error {
+	var copies copiescontroller.Copies
+
+	if d.prune {
+		var err error
+
+		copies, err = d.copies.Read(f, path, root)
+		if err != nil {
+			return fmt.Errorf("pruning dead pins: %w", err)
+		}
+	}
+
 	report, err := d.sync.Sync(ctx, f, root, "")
 	if err != nil {
 		return err
@@ -195,7 +208,7 @@ func (d *Driver) runSync(ctx context.Context, f config.Factory, path, root strin
 
 	d.prune = false
 
-	updated, pruned, err := d.pruneDeadPins(path, report)
+	updated, pruned, err := d.pruneDeadPins(copies, report)
 	if err != nil || !pruned {
 		return err
 	}
@@ -361,7 +374,7 @@ func renderTooling(report toolingcontroller.Report) string {
 }
 
 func (d *Driver) pruneDeadPins(
-	path string,
+	copies copiescontroller.Copies,
 	report synccontroller.Report,
 ) (config.Factory, bool, error) {
 	var dead []string
@@ -376,24 +389,17 @@ func (d *Driver) pruneDeadPins(
 		return config.Factory{}, false, nil
 	}
 
-	raw, err := d.fs.ReadFile(path)
+	next, edits, err := speccontroller.PrunePins(copies.Content, dead)
 	if err != nil {
 		return config.Factory{}, false, err
 	}
 
-	next, edits, err := speccontroller.PrunePins(raw, dead)
-	if err != nil {
-		return config.Factory{}, false, err
-	}
-
-	if err := d.fs.WriteFile(path, next); err != nil {
-		return config.Factory{}, false, err
+	if err := d.copies.Write(copies, next); err != nil {
+		return config.Factory{}, false, fmt.Errorf("pruning dead pins: %w", err)
 	}
 
 	for _, e := range edits {
-		err := d.write(fmt.Sprintf("%s:%d pruned a dead pin\n  was %s\n  now %s\n",
-			path, e.Line, strings.TrimSpace(e.Was), strings.TrimSpace(e.Now)))
-		if err != nil {
+		if err := d.write(renderChange("pruned a dead pin", copies, e)); err != nil {
 			return config.Factory{}, false, err
 		}
 	}
@@ -554,13 +560,9 @@ func (d *Driver) runAdd(ctx context.Context, f config.Factory, path, root string
 		return fmt.Errorf("add takes a name, a url and any number of languages: %w", ErrUsage)
 	}
 
-	if rootCopy := filepath.Join(root, addcontroller.RootCopy); !samePath(path, rootCopy) {
-		return fmt.Errorf("%w: --config names %s and the root copy is %s", ErrNotRootCopy, path, rootCopy)
-	}
-
 	repo := config.Repo{Name: rest[0], URL: rest[1], Languages: rest[2:]}
 
-	report, err := d.add.Add(ctx, f, root, repo)
+	report, err := d.add.Add(ctx, f, path, root, repo)
 	if err != nil {
 		return err
 	}
@@ -574,12 +576,6 @@ func (d *Driver) runAdd(ctx context.Context, f config.Factory, path, root string
 	return d.runSync(ctx, f, path, root)
 }
 
-func samePath(a, b string) bool {
-	absolute, err := filepath.Abs(a)
-
-	return err == nil && absolute == b
-}
-
 func renderAdd(repo config.Repo, report addcontroller.Report) string {
 	var b strings.Builder
 
@@ -591,13 +587,18 @@ func renderAdd(repo config.Repo, report addcontroller.Report) string {
 		fmt.Fprintf(&b, "  kept the clone that was already there\n")
 	}
 
-	for _, edit := range report.Edits {
-		fmt.Fprintf(&b, "  edited %s:%d\n", edit.Path, edit.Line)
-	}
-
-	fmt.Fprintf(&b, "%s\n", report.Entry)
+	fmt.Fprintf(&b, "%s%s\n", renderPlaces(report.Copies, report.Edit), report.Edit.Now)
 
 	return b.String()
+}
+
+func renderPlaces(copies copiescontroller.Copies, edit speccontroller.Edit) string {
+	return fmt.Sprintf("  edited %s:%d\n  edited %s:%d\n", copies.Source, edit.Line, copies.RootCopy, edit.Line)
+}
+
+func renderChange(title string, copies copiescontroller.Copies, edit speccontroller.Edit) string {
+	return fmt.Sprintf("%s\n%s  was %s\n  now %s\n",
+		title, renderPlaces(copies, edit), strings.TrimSpace(edit.Was), strings.TrimSpace(edit.Now))
 }
 
 func (d *Driver) runBump(
@@ -610,12 +611,12 @@ func (d *Driver) runBump(
 		return fmt.Errorf("bump takes a dependency and a version: %w", ErrUsage)
 	}
 
-	raw, err := d.fs.ReadFile(path)
+	copies, err := d.copies.Read(f, path, root)
 	if err != nil {
-		return err
+		return fmt.Errorf("bumping %q: %w", rest[0], err)
 	}
 
-	next, edit, err := speccontroller.Bump(raw, rest[0], rest[1])
+	next, edit, err := speccontroller.Bump(copies.Content, rest[0], rest[1])
 	if err != nil {
 		if declared := speccontroller.Dependencies(f); len(declared) > 0 {
 			return fmt.Errorf("%w\n  the factory declares: %s", err, strings.Join(declared, ", "))
@@ -624,13 +625,11 @@ func (d *Driver) runBump(
 		return err
 	}
 
-	if err := d.fs.WriteFile(path, next); err != nil {
-		return err
+	if err := d.copies.Write(copies, next); err != nil {
+		return fmt.Errorf("bumping %q: %w", rest[0], err)
 	}
 
-	err = d.write(fmt.Sprintf("%s:%d\n  was %s\n  now %s\n",
-		path, edit.Line, strings.TrimSpace(edit.Was), strings.TrimSpace(edit.Now)))
-	if err != nil {
+	if err := d.write(renderChange("bumped "+rest[0], copies, edit)); err != nil {
 		return err
 	}
 

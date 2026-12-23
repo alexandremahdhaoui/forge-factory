@@ -6,8 +6,11 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/fsadapter"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/addcontroller"
+	"github.com/alexandremahdhaoui/forge-factory/internal/controller/clonecontroller"
+	"github.com/alexandremahdhaoui/forge-factory/internal/controller/copiescontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/speccontroller"
-	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/fsadaptermock"
+	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/clonecontrollermock"
+	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/copiescontrollermock"
 	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/gitadaptermock"
 	"github.com/alexandremahdhaoui/forge-factory/pkg/config"
 	"github.com/stretchr/testify/assert"
@@ -72,7 +75,10 @@ func (d disk) read(t *testing.T, path string) string {
 func (d disk) add(t *testing.T, repo config.Repo) (addcontroller.Report, error) {
 	t.Helper()
 
-	return addcontroller.New(fsadapter.New(), d.git).Add(t.Context(), parse(t), d.root, repo)
+	fs := fsadapter.New()
+
+	return addcontroller.New(clonecontroller.New(fs, d.git), copiescontroller.New(fs)).
+		Add(t.Context(), parse(t), d.rootCopy, d.root, repo)
 }
 
 func (d disk) requireNoEdit(t *testing.T) {
@@ -101,8 +107,10 @@ func TestAddClonesTheRepositoryAndEditsTheSourceAndTheRootCopy(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.True(t, report.Cloned)
-	assert.Equal(t, []addcontroller.Edit{{Path: d.source, Line: 9}, {Path: d.rootCopy, Line: 9}}, report.Edits)
-	assert.Contains(t, report.Entry, "golden-two")
+	assert.Equal(t, d.source, report.Copies.Source)
+	assert.Equal(t, d.rootCopy, report.Copies.RootCopy)
+	assert.Equal(t, 9, report.Edit.Line)
+	assert.Contains(t, report.Edit.Now, "golden-two")
 	assert.Contains(t, d.read(t, d.source), "golden-two")
 	assert.Equal(t, d.read(t, d.source), d.read(t, d.rootCopy))
 }
@@ -139,51 +147,15 @@ func TestAddRefusesADeclaredURLBeforeItClones(t *testing.T) {
 	d.requireNoEdit(t)
 }
 
-func TestAddExplainsWhatToDoWhenNoMemberContainsTheSource(t *testing.T) {
-	t.Parallel()
-
-	d := newDisk(t)
-	require.NoError(t, fsadapter.New().Remove(filepath.Join(d.root, "golden-factory")))
-
-	_, err := d.add(t, newRepo)
-	require.ErrorIs(t, err, addcontroller.ErrNoSource)
-	assert.Contains(t, err.Error(), "Run forge-factory clone")
-	assert.Equal(t, factory, d.read(t, d.rootCopy))
-}
-
-func TestAddNamesEveryMemberThatContainsASource(t *testing.T) {
-	t.Parallel()
-
-	d := newDisk(t)
-	d.write(t, filepath.Join(d.root, "golden-go", "workspace", "forge-factory.yaml"), factory)
-
-	_, err := d.add(t, newRepo)
-	require.ErrorIs(t, err, addcontroller.ErrManySources)
-	assert.Contains(t, err.Error(), "golden-factory, golden-go")
-	d.requireNoEdit(t)
-}
-
-func TestAddIgnoresASourceInADirectoryThatIsNoMember(t *testing.T) {
-	t.Parallel()
-
-	d := newDisk(t)
-	d.write(t, filepath.Join(d.root, "stranger", "workspace", "forge-factory.yaml"), factory)
-	d.git.EXPECT().Clone(mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-
-	_, err := d.add(t, newRepo)
-	require.NoError(t, err)
-}
-
-func TestAddNamesBothFilesWhenTheSourceAndTheRootCopyDiffer(t *testing.T) {
+func TestAddClonesNothingWhenTheTwoCopiesDiffer(t *testing.T) {
 	t.Parallel()
 
 	d := newDisk(t)
 	d.write(t, d.source, factory+"# an edit\n")
 
 	_, err := d.add(t, newRepo)
-	require.ErrorIs(t, err, addcontroller.ErrCopiesDiffer)
-	assert.Contains(t, err.Error(), d.source)
-	assert.Contains(t, err.Error(), d.rootCopy)
+	require.ErrorIs(t, err, copiescontroller.ErrCopiesDiffer)
+	assert.Contains(t, err.Error(), `adding "golden-two"`)
 	assert.Equal(t, factory, d.read(t, d.rootCopy))
 }
 
@@ -210,9 +182,7 @@ func TestAddRefusesADirectoryWithADifferentOrigin(t *testing.T) {
 	d.git.EXPECT().OriginURL(mock.Anything, dir).Return("git@github.com:y/golden-two.git", nil).Once()
 
 	_, err := d.add(t, newRepo)
-	require.ErrorIs(t, err, addcontroller.ErrOtherOrigin)
-	assert.Contains(t, err.Error(), "git@github.com:y/golden-two.git")
-	assert.Contains(t, err.Error(), newRepo.URL)
+	require.ErrorIs(t, err, clonecontroller.ErrOtherOrigin)
 	d.requireNoEdit(t)
 }
 
@@ -223,80 +193,24 @@ func TestAddRefusesADirectoryThatIsNoGitRepository(t *testing.T) {
 	d.write(t, filepath.Join(d.root, "golden-two", ".envrc"), "")
 
 	_, err := d.add(t, newRepo)
-	require.ErrorIs(t, err, addcontroller.ErrNotARepo)
+	require.ErrorIs(t, err, clonecontroller.ErrNotARepo)
 	d.requireNoEdit(t)
 }
 
-func TestAddReportsAnOriginThatCannotBeRead(t *testing.T) {
+func TestAddReportsAWriteThatFails(t *testing.T) {
 	t.Parallel()
 
-	d := newDisk(t)
-	d.write(t, filepath.Join(d.root, "golden-two", ".git", "HEAD"), "")
-	d.git.EXPECT().OriginURL(mock.Anything, mock.Anything).Return("", assert.AnError).Once()
+	copies := copiescontroller.Copies{Content: []byte(factory)}
 
-	_, err := d.add(t, newRepo)
+	keeper := copiescontrollermock.NewMockKeeper(t)
+	keeper.EXPECT().Read(mock.Anything, "/w/forge-factory.yaml", "/w").Return(copies, nil).Once()
+	keeper.EXPECT().Write(copies, mock.Anything).Return(assert.AnError).Once()
+
+	cloner := clonecontrollermock.NewMockCloner(t)
+	cloner.EXPECT().Clone(mock.Anything, mock.Anything, "/w").Return(clonecontroller.Report{}, nil).Once()
+
+	_, err := addcontroller.New(cloner, keeper).
+		Add(t.Context(), parse(t), "/w/forge-factory.yaml", "/w", newRepo)
 	require.ErrorIs(t, err, assert.AnError)
-	d.requireNoEdit(t)
-}
-
-func TestAddReportsEveryDiskFailureByItsAction(t *testing.T) {
-	t.Parallel()
-
-	const (
-		root      = "/w"
-		rootCopy  = "/w/forge-factory.yaml"
-		source    = "/w/golden-factory/workspace/forge-factory.yaml"
-		other     = "/w/golden-go/workspace/forge-factory.yaml"
-		directory = "/w/golden-two"
-	)
-
-	calls := []struct {
-		action string
-		expect func(fs *fsadaptermock.MockFS, err error)
-	}{
-		{"looking for the source in golden-factory", func(fs *fsadaptermock.MockFS, err error) {
-			fs.EXPECT().Exists(source).Return(true, err).Once()
-		}},
-		{"", func(fs *fsadaptermock.MockFS, err error) {
-			fs.EXPECT().Exists(other).Return(false, err).Once()
-		}},
-		{"reading the source", func(fs *fsadaptermock.MockFS, err error) {
-			fs.EXPECT().ReadFile(source).Return([]byte(factory), err).Once()
-		}},
-		{"reading the root copy", func(fs *fsadaptermock.MockFS, err error) {
-			fs.EXPECT().ReadFile(rootCopy).Return([]byte(factory), err).Once()
-		}},
-		{"inspecting the directory of golden-two", func(fs *fsadaptermock.MockFS, err error) {
-			fs.EXPECT().Exists(directory).Return(true, err).Once()
-		}},
-		{"inspecting the directory of golden-two", func(fs *fsadaptermock.MockFS, err error) {
-			fs.EXPECT().Exists(directory+"/.git").Return(true, err).Once()
-		}},
-		{"to the source", func(fs *fsadaptermock.MockFS, err error) {
-			fs.EXPECT().WriteFile(source, mock.Anything).Return(err).Once()
-		}},
-		{"Copy " + source + " over " + rootCopy, func(fs *fsadaptermock.MockFS, err error) {
-			fs.EXPECT().WriteFile(rootCopy, mock.Anything).Return(err).Once()
-		}},
-	}
-
-	for failing, call := range calls {
-		if call.action == "" {
-			continue
-		}
-
-		fs := fsadaptermock.NewMockFS(t)
-		git := gitadaptermock.NewMockGit(t)
-		git.EXPECT().OriginURL(mock.Anything, directory).Return(newRepo.URL, nil).Maybe()
-
-		for i := range failing {
-			calls[i].expect(fs, nil)
-		}
-
-		call.expect(fs, assert.AnError)
-
-		_, err := addcontroller.New(fs, git).Add(t.Context(), parse(t), root, newRepo)
-		require.ErrorIs(t, err, assert.AnError, call.action)
-		assert.Contains(t, err.Error(), call.action)
-	}
+	assert.Contains(t, err.Error(), `adding "golden-two"`)
 }

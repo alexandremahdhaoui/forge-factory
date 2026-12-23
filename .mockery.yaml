@@ -55,6 +55,13 @@ packages:
     interfaces:
       Adder:
 
+  github.com/alexandremahdhaoui/forge-factory/internal/controller/copiescontroller:
+    config:
+      dir: internal/mocks/copiescontrollermock
+      pkgname: copiescontrollermock
+    interfaces:
+      Keeper:
+
   github.com/alexandremahdhaoui/forge-factory/internal/controller/synccontroller:
     config:
       dir: internal/mocks/synccontrollermock

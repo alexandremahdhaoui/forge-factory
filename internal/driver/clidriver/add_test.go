@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/addcontroller"
+	"github.com/alexandremahdhaoui/forge-factory/internal/controller/copiescontroller"
+	"github.com/alexandremahdhaoui/forge-factory/internal/controller/speccontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/synccontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/driver/clidriver"
 	"github.com/alexandremahdhaoui/forge-factory/internal/types/docstypes"
@@ -19,11 +21,11 @@ import (
 
 var added = addcontroller.Report{
 	Cloned: true,
-	Edits: []addcontroller.Edit{
-		{Path: "/w/golden-factory/workspace/forge-factory.yaml", Line: 7},
-		{Path: "/w/forge-factory.yaml", Line: 7},
+	Copies: copiescontroller.Copies{
+		Source:   "/w/golden-factory/workspace/forge-factory.yaml",
+		RootCopy: "/w/forge-factory.yaml",
 	},
-	Entry: "  - name: golden-two",
+	Edit: speccontroller.Edit{Line: 7, Now: "  - name: golden-two"},
 }
 
 func TestAddDeclaresTheMemberThenSyncsWithIt(t *testing.T) {
@@ -36,7 +38,7 @@ func TestAddDeclaresTheMemberThenSyncsWithIt(t *testing.T) {
 	require.NoError(t, err)
 
 	repo := config.Repo{Name: "golden-two", URL: "git@x:y.git", Languages: []string{"go"}}
-	h.add.EXPECT().Add(mock.Anything, mock.Anything, root, repo).Return(added, nil).Once()
+	h.add.EXPECT().Add(mock.Anything, mock.Anything, "forge-factory.yaml", root, repo).Return(added, nil).Once()
 
 	var synced config.Factory
 
@@ -60,7 +62,7 @@ func TestAddTakesARepositoryWithoutALanguage(t *testing.T) {
 	h := newHarness(t)
 	h.reads(factory)
 	h.expectSync()
-	h.add.EXPECT().Add(mock.Anything, mock.Anything, mock.Anything, mock.MatchedBy(func(repo config.Repo) bool {
+	h.add.EXPECT().Add(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.MatchedBy(func(repo config.Repo) bool {
 		return repo.Name == "golden-state" && len(repo.Languages) == 0
 	})).Return(addcontroller.Report{}, nil).Once()
 
@@ -82,22 +84,11 @@ func TestAddThatIsRefusedNeverSyncs(t *testing.T) {
 
 	h := newHarness(t)
 	h.reads(factory)
-	h.add.EXPECT().Add(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
-		Return(addcontroller.Report{}, addcontroller.ErrCopiesDiffer).Once()
+	h.add.EXPECT().Add(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		Return(addcontroller.Report{}, copiescontroller.ErrCopiesDiffer).Once()
 
 	err := h.driver.Run(t.Context(), []string{"add", "golden-two", "git@x:y.git"})
-	require.ErrorIs(t, err, addcontroller.ErrCopiesDiffer)
-}
-
-func TestAddRefusesAConfigFlagThatDoesNotNameTheRootCopy(t *testing.T) {
-	t.Parallel()
-
-	h := newHarness(t)
-	h.fs.EXPECT().ReadFile("other.yaml").Return([]byte(factory), nil).Once()
-
-	err := h.driver.Run(t.Context(), []string{"add", "--config", "other.yaml", "golden-two", "git@x:y.git"})
-	require.ErrorIs(t, err, clidriver.ErrNotRootCopy)
-	assert.Contains(t, err.Error(), "other.yaml")
+	require.ErrorIs(t, err, copiescontroller.ErrCopiesDiffer)
 }
 
 func TestAnAddReportThatCannotBePrintedIsAnError(t *testing.T) {
@@ -105,9 +96,9 @@ func TestAnAddReportThatCannotBePrintedIsAnError(t *testing.T) {
 
 	h := newHarness(t)
 	h.reads(factory)
-	h.add.EXPECT().Add(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(added, nil).Once()
+	h.add.EXPECT().Add(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(added, nil).Once()
 
-	driver := clidriver.New(brokenWriter{}, h.fs, h.clone, h.add, h.sync, h.revise, h.state, nil, nil, nil, func(int) {})
+	driver := clidriver.New(brokenWriter{}, h.fs, h.clone, h.add, h.copies, h.sync, h.revise, h.state, nil, nil, nil, func(int) {})
 
 	require.ErrorIs(t, driver.Run(t.Context(), []string{"add", "golden-two", "git@x:y.git"}), assert.AnError)
 }

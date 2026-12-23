@@ -12,7 +12,7 @@ verbs:
     summary: Clone a repository, declare it in the root forge-factory.yaml and in its source, then sync
   - name: bump
     args: <dependency> <version>
-    summary: Rewrite one version line, then sync
+    summary: Rewrite one version line in the root forge-factory.yaml and in its source, then sync
   - name: checkout
     args: <revision>
     summary: Read a revision from the state engine, put every member on its SHA, then sync
@@ -57,21 +57,29 @@ concepts:
 
   - name: Adding a member
     summary: >-
-      forge-factory add clones a repository and writes the same entry into two
-      files. The first file is the source, workspace/forge-factory.yaml inside
-      the factory repository. The second file is the root copy,
-      forge-factory.yaml at the workspace root.
+      forge-factory add clones a repository and writes the same entry into both
+      copies of the factory file.
     detail: >-
       add changes no file when the clone fails. add takes no language for a
-      repository that needs no manifest, such as a state repository.
+      repository that needs no manifest, such as a state repository. add refuses
+      a declared name, a declared url, and an existing directory that is not a
+      clone of the url.
+    seeAlso: [Both copies of the factory file]
 
-      add finds the source by looking for workspace/forge-factory.yaml in every
-      declared member, and exactly one member must contain it. add refuses when
-      the source and the root copy differ. add also refuses a declared name, a
-      declared url, and an existing directory that is not a clone of the url.
+  - name: Both copies of the factory file
+    summary: >-
+      A workspace holds the factory file two times. The source is
+      workspace/forge-factory.yaml inside the factory repository. The root copy
+      is forge-factory.yaml at the workspace root.
+    detail: >-
+      add, bump and sync --prune-pins write the same content into both files.
+      These commands find the source by looking for workspace/forge-factory.yaml
+      in every declared member, and exactly one member must contain the source.
+      These commands change no file when the source is missing, when more than
+      one member contains a source, or when the source and the root copy differ.
 
-      add commits nothing. Commit the source in the factory repository to give
-      the new member to other machines.
+      These commands commit nothing. Commit the source in the factory repository
+      to give the change to other machines.
 
   - name: Generated files are gitignored
     summary: >-

@@ -235,6 +235,7 @@ func TestSyncIsIdempotent(t *testing.T) {
 
 func TestOneBumpMovesEveryGoMemberWithNoCommitInAny(t *testing.T) {
 	root := workspace(t)
+	source := placeSource(t, root)
 
 	mustRun(t, root, "sync")
 	require.Contains(t, read(t, filepath.Join(root, "sample-go", "go.mod")), "sigs.k8s.io/yaml v1.6.0")
@@ -243,11 +244,13 @@ func TestOneBumpMovesEveryGoMemberWithNoCommitInAny(t *testing.T) {
 	assert.Contains(t, out, "now sigs.k8s.io/yaml: v1.5.0")
 
 	assert.Contains(t, read(t, filepath.Join(root, "sample-go", "go.mod")), "sigs.k8s.io/yaml v1.5.0")
-	assert.Contains(t, read(t, filepath.Join(root, "forge-factory.yaml")), "sigs.k8s.io/yaml: v1.5.0")
+	assert.Contains(t, read(t, source), "sigs.k8s.io/yaml: v1.5.0")
+	assert.Equal(t, read(t, source), read(t, filepath.Join(root, "forge-factory.yaml")))
 }
 
 func TestABumpToAVersionNobodyCanResolveFails(t *testing.T) {
 	root := workspace(t)
+	placeSource(t, root)
 
 	mustRun(t, root, "sync")
 
@@ -262,6 +265,7 @@ func TestABumpToAVersionNobodyCanResolveFails(t *testing.T) {
 
 func TestOfflineAcceptsABumpThatCouldNotLock(t *testing.T) {
 	root := workspace(t)
+	placeSource(t, root)
 
 	mustRun(t, root, "sync")
 	mustRun(t, root, "bump", "--offline", "go:sigs.k8s.io/yaml", "v1.99.0")

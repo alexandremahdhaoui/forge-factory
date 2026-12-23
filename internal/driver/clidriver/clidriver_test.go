@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/clonecontroller"
+	"github.com/alexandremahdhaoui/forge-factory/internal/controller/copiescontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/revisioncontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/runcontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/runtimecontroller"
@@ -20,6 +21,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-factory/internal/driver/clidriver"
 	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/addcontrollermock"
 	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/clonecontrollermock"
+	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/copiescontrollermock"
 	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/fsadaptermock"
 	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/revisioncontrollermock"
 	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/runcontrollermock"
@@ -52,6 +54,7 @@ type harness struct {
 	fs       *fsadaptermock.MockFS
 	clone    *clonecontrollermock.MockCloner
 	add      *addcontrollermock.MockAdder
+	copies   *copiescontrollermock.MockKeeper
 	sync     *synccontrollermock.MockSyncer
 	revise   *revisioncontrollermock.MockReviser
 	state    *statuscontrollermock.MockStater
@@ -59,7 +62,7 @@ type harness struct {
 	tooling  *toolingcontrollermock.MockApplier
 	runtimes *runtimecontrollermock.MockProvisioner
 	driver   *clidriver.Driver
-	wrote    map[string]string
+	wrote    string
 	exitCode *int
 }
 
@@ -71,16 +74,16 @@ func newHarness(t *testing.T) *harness {
 		fs:       fsadaptermock.NewMockFS(t),
 		clone:    clonecontrollermock.NewMockCloner(t),
 		add:      addcontrollermock.NewMockAdder(t),
+		copies:   copiescontrollermock.NewMockKeeper(t),
 		sync:     synccontrollermock.NewMockSyncer(t),
 		revise:   revisioncontrollermock.NewMockReviser(t),
 		state:    statuscontrollermock.NewMockStater(t),
 		runner:   runcontrollermock.NewMockRunner(t),
 		tooling:  toolingcontrollermock.NewMockApplier(t),
 		runtimes: runtimecontrollermock.NewMockProvisioner(t),
-		wrote:    map[string]string{},
 	}
 
-	h.driver = clidriver.New(h.out, h.fs, h.clone, h.add, h.sync, h.revise, h.state, h.runner, h.tooling, h.runtimes,
+	h.driver = clidriver.New(h.out, h.fs, h.clone, h.add, h.copies, h.sync, h.revise, h.state, h.runner, h.tooling, h.runtimes,
 		func(code int) {
 			if h.exitCode != nil {
 				*h.exitCode = code
@@ -94,10 +97,19 @@ func (h *harness) reads(raw string) {
 	h.fs.EXPECT().ReadFile("forge-factory.yaml").Return([]byte(raw), nil).Maybe()
 }
 
-func (h *harness) recordWrites() {
-	h.fs.EXPECT().WriteFile(mock.Anything, mock.Anything).
-		RunAndReturn(func(path string, data []byte) error {
-			h.wrote[path] = string(data)
+func (h *harness) readsBothCopies(raw string) {
+	h.reads(raw)
+	h.copies.EXPECT().Read(mock.Anything, "forge-factory.yaml", mock.Anything).Return(copiescontroller.Copies{
+		Source:   "/w/golden-factory/workspace/forge-factory.yaml",
+		RootCopy: "/w/forge-factory.yaml",
+		Content:  []byte(raw),
+	}, nil).Once()
+}
+
+func (h *harness) recordWriteOfBothCopies() {
+	h.copies.EXPECT().Write(mock.Anything, mock.Anything).
+		RunAndReturn(func(_ copiescontroller.Copies, next []byte) error {
+			h.wrote = string(next)
 
 			return nil
 		}).Once()
@@ -401,29 +413,43 @@ func TestStatusReportsAFailure(t *testing.T) {
 	require.ErrorIs(t, h.driver.Run(t.Context(), []string{"status"}), assert.AnError)
 }
 
-func TestBumpRewritesTheFileAndSyncs(t *testing.T) {
+func TestBumpRewritesBothCopiesAndSyncs(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
-	h.reads(factory)
-	h.recordWrites()
+	h.readsBothCopies(factory)
+	h.recordWriteOfBothCopies()
 	h.expectSync()
 
 	h.sync.EXPECT().Lock(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 		Return(synccontroller.Report{Root: "/w"}, nil).Once()
 
 	require.NoError(t, h.driver.Run(t.Context(), []string{"bump", "sigs.k8s.io/yaml", "v1.7.0"}))
-	assert.Contains(t, h.wrote["forge-factory.yaml"], "sigs.k8s.io/yaml: v1.7.0")
+	assert.Contains(t, h.wrote, "sigs.k8s.io/yaml: v1.7.0")
+	assert.Contains(t, h.out.String(), "edited /w/golden-factory/workspace/forge-factory.yaml:")
+	assert.Contains(t, h.out.String(), "edited /w/forge-factory.yaml:")
 	assert.Contains(t, h.out.String(), "was sigs.k8s.io/yaml: v1.6.0")
 	assert.Contains(t, h.out.String(), "now sigs.k8s.io/yaml: v1.7.0")
+}
+
+func TestABumpOfTwoDifferentCopiesIsRefusedAndNeverSyncs(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.reads(factory)
+	h.copies.EXPECT().Read(mock.Anything, mock.Anything, mock.Anything).
+		Return(copiescontroller.Copies{}, copiescontroller.ErrCopiesDiffer).Once()
+
+	err := h.driver.Run(t.Context(), []string{"bump", "sigs.k8s.io/yaml", "v1.7.0"})
+	require.ErrorIs(t, err, copiescontroller.ErrCopiesDiffer)
+	assert.Contains(t, err.Error(), `bumping "sigs.k8s.io/yaml"`)
 }
 
 func TestBumpReportsAMissingDependencyWhenTheFactoryDeclaresNone(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
-	h.fs.EXPECT().ReadFile("forge-factory.yaml").
-		Return([]byte(strings.Split(factory, "dependencies:")[0]), nil).Twice()
+	h.readsBothCopies(strings.Split(factory, "dependencies:")[0])
 
 	err := h.driver.Run(t.Context(), []string{"bump", "example.com/nope", "v1"})
 	require.ErrorIs(t, err, speccontroller.ErrNotFound)
@@ -443,7 +469,7 @@ func TestBumpReportsADependencyNobodyDeclares(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
-	h.reads(factory)
+	h.readsBothCopies(factory)
 
 	err := h.driver.Run(t.Context(), []string{"bump", "example.com/nope", "v1"})
 	require.ErrorIs(t, err, speccontroller.ErrNotFound)
@@ -564,8 +590,8 @@ func TestAWriteThatFailsIsReported(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
-	h.reads(factory)
-	h.fs.EXPECT().WriteFile(mock.Anything, mock.Anything).Return(assert.AnError).Once()
+	h.readsBothCopies(factory)
+	h.copies.EXPECT().Write(mock.Anything, mock.Anything).Return(assert.AnError).Once()
 
 	err := h.driver.Run(t.Context(), []string{"bump", "sigs.k8s.io/yaml", "v1.7.0"})
 	require.ErrorIs(t, err, assert.AnError)
@@ -583,7 +609,7 @@ func TestAReportThatCannotBePrintedIsAnError(t *testing.T) {
 
 	driver := clidriver.New(brokenWriter{}, fs,
 		clonecontrollermock.NewMockCloner(t), addcontrollermock.NewMockAdder(t),
-		synccontrollermock.NewMockSyncer(t), revisioncontrollermock.NewMockReviser(t),
+		copiescontrollermock.NewMockKeeper(t), synccontrollermock.NewMockSyncer(t), revisioncontrollermock.NewMockReviser(t),
 		statuscontrollermock.NewMockStater(t), nil, nil, nil, func(int) {})
 
 	err := driver.Run(t.Context(), []string{"validate"})
@@ -643,7 +669,8 @@ func TestALockReportThatCannotBePrintedIsAnError(t *testing.T) {
 		Return(synccontroller.Report{Root: "/w"}, nil).Once()
 
 	driver := clidriver.New(brokenWriter{}, fs,
-		clonecontrollermock.NewMockCloner(t), addcontrollermock.NewMockAdder(t), sync,
+		clonecontrollermock.NewMockCloner(t), addcontrollermock.NewMockAdder(t),
+		copiescontrollermock.NewMockKeeper(t), sync,
 		revisioncontrollermock.NewMockReviser(t), statuscontrollermock.NewMockStater(t),
 		nil, nil, nil, func(int) {})
 
@@ -815,8 +842,8 @@ engines:
 `
 
 	h := newHarness(t)
-	h.reads(pinned)
-	h.recordWrites()
+	h.readsBothCopies(pinned)
+	h.recordWriteOfBothCopies()
 
 	h.sync.EXPECT().Sync(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
 		synccontroller.Report{Root: "/w", Notes: []string{
@@ -833,7 +860,21 @@ engines:
 	require.NoError(t, h.driver.Run(t.Context(),
 		[]string{"sync", "--root", "/w", "--prune-pins"}))
 	assert.Contains(t, h.out.String(), "pruned a dead pin")
-	assert.Contains(t, h.wrote["forge-factory.yaml"], `{"track":"1"}`)
+	assert.Contains(t, h.out.String(), "edited /w/golden-factory/workspace/forge-factory.yaml:")
+	assert.Contains(t, h.wrote, `{"track":"1"}`)
+}
+
+func TestPrunePinsOfTwoDifferentCopiesIsRefusedBeforeTheFirstSync(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.reads(factory)
+	h.copies.EXPECT().Read(mock.Anything, mock.Anything, mock.Anything).
+		Return(copiescontroller.Copies{}, copiescontroller.ErrCopiesDiffer).Once()
+
+	err := h.driver.Run(t.Context(), []string{"sync", "--root", "/w", "--prune-pins"})
+	require.ErrorIs(t, err, copiescontroller.ErrCopiesDiffer)
+	assert.Contains(t, err.Error(), "pruning dead pins")
 }
 
 func TestASyncWithAnUnlockedCommandRefusesAndNeverPrunesADeadPin(t *testing.T) {
@@ -856,7 +897,7 @@ engines:
 `
 
 	h := newHarness(t)
-	h.reads(pinned)
+	h.readsBothCopies(pinned)
 	h.sync.EXPECT().Sync(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
 		synccontroller.Report{
 			Root:     "/w",
@@ -871,14 +912,14 @@ engines:
 	assert.Contains(t, err.Error(), "go mod tidy in /w/golden-go")
 	assert.NotContains(t, h.out.String(), "pruned a dead pin")
 	h.sync.AssertNumberOfCalls(t, "Sync", 1)
-	h.fs.AssertNotCalled(t, "WriteFile", mock.Anything, mock.Anything)
+	h.copies.AssertNotCalled(t, "Write", mock.Anything, mock.Anything)
 }
 
 func TestSyncPrunePinsWithNothingDeadSyncsOnce(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
-	h.reads(factory)
+	h.readsBothCopies(factory)
 	h.sync.EXPECT().Sync(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 		Return(synccontroller.Report{Root: "/w"}, nil).Once()
 
@@ -934,7 +975,7 @@ func TestPrunePinsReportsADependencyTheFactoryLost(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
-	h.reads(factory)
+	h.readsBothCopies(factory)
 	h.sync.EXPECT().Sync(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
 		synccontroller.Report{Root: "/w", Notes: []string{
 			"soft pin go:example.com/ghost v1 is behind track 1 (v2) - the register is newer; remove this pin",
@@ -964,9 +1005,9 @@ engines:
 `
 
 	h := newHarness(t)
-	h.reads(pinned)
+	h.readsBothCopies(pinned)
 	failed := errors.New("disk full")
-	h.fs.EXPECT().WriteFile(mock.Anything, mock.Anything).Return(failed).Once()
+	h.copies.EXPECT().Write(mock.Anything, mock.Anything).Return(failed).Once()
 	h.sync.EXPECT().Sync(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
 		synccontroller.Report{Root: "/w", Notes: []string{
 			"soft pin go:example.com/pkg v1.5.0 is behind track 1 (v1.6.0) - the register is newer; remove this pin",

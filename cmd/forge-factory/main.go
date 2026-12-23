@@ -16,6 +16,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/repoadapter"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/addcontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/clonecontroller"
+	"github.com/alexandremahdhaoui/forge-factory/internal/controller/copiescontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/resolvecontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/revisioncontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/runcontroller"
@@ -54,11 +55,15 @@ func run(ctx context.Context, args []string) error {
 		resolvecontroller.New(fs, git, time.Now,
 			resolvecontroller.WithReachability(resolvecontroller.RunVulncheckEngine)))
 
+	clone := clonecontroller.New(fs, git)
+	copies := copiescontroller.New(fs)
+
 	driver := clidriver.New(
 		os.Stdout,
 		fs,
-		clonecontroller.New(fs, git),
-		addcontroller.New(fs, git),
+		clone,
+		addcontroller.New(clone, copies),
+		copies,
 		sync,
 		revisioncontroller.New(caller, fs, git),
 		statuscontroller.New(fs, git),

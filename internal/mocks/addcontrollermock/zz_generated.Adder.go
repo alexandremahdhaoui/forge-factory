@@ -40,8 +40,8 @@ func (_m *MockAdder) EXPECT() *MockAdder_Expecter {
 }
 
 // Add provides a mock function for the type MockAdder
-func (_mock *MockAdder) Add(ctx context.Context, f config.Factory, root string, repo config.Repo) (addcontroller.Report, error) {
-	ret := _mock.Called(ctx, f, root, repo)
+func (_mock *MockAdder) Add(ctx context.Context, f config.Factory, path string, root string, repo config.Repo) (addcontroller.Report, error) {
+	ret := _mock.Called(ctx, f, path, root, repo)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Add")
@@ -49,16 +49,16 @@ func (_mock *MockAdder) Add(ctx context.Context, f config.Factory, root string, 
 
 	var r0 addcontroller.Report
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, config.Factory, string, config.Repo) (addcontroller.Report, error)); ok {
-		return returnFunc(ctx, f, root, repo)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, config.Factory, string, string, config.Repo) (addcontroller.Report, error)); ok {
+		return returnFunc(ctx, f, path, root, repo)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, config.Factory, string, config.Repo) addcontroller.Report); ok {
-		r0 = returnFunc(ctx, f, root, repo)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, config.Factory, string, string, config.Repo) addcontroller.Report); ok {
+		r0 = returnFunc(ctx, f, path, root, repo)
 	} else {
 		r0 = ret.Get(0).(addcontroller.Report)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, config.Factory, string, config.Repo) error); ok {
-		r1 = returnFunc(ctx, f, root, repo)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, config.Factory, string, string, config.Repo) error); ok {
+		r1 = returnFunc(ctx, f, path, root, repo)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -73,13 +73,14 @@ type MockAdder_Add_Call struct {
 // Add is a helper method to define mock.On call
 //   - ctx context.Context
 //   - f config.Factory
+//   - path string
 //   - root string
 //   - repo config.Repo
-func (_e *MockAdder_Expecter) Add(ctx any, f any, root any, repo any) *MockAdder_Add_Call {
-	return &MockAdder_Add_Call{Call: _e.mock.On("Add", ctx, f, root, repo)}
+func (_e *MockAdder_Expecter) Add(ctx any, f any, path any, root any, repo any) *MockAdder_Add_Call {
+	return &MockAdder_Add_Call{Call: _e.mock.On("Add", ctx, f, path, root, repo)}
 }
 
-func (_c *MockAdder_Add_Call) Run(run func(ctx context.Context, f config.Factory, root string, repo config.Repo)) *MockAdder_Add_Call {
+func (_c *MockAdder_Add_Call) Run(run func(ctx context.Context, f config.Factory, path string, root string, repo config.Repo)) *MockAdder_Add_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -93,15 +94,20 @@ func (_c *MockAdder_Add_Call) Run(run func(ctx context.Context, f config.Factory
 		if args[2] != nil {
 			arg2 = args[2].(string)
 		}
-		var arg3 config.Repo
+		var arg3 string
 		if args[3] != nil {
-			arg3 = args[3].(config.Repo)
+			arg3 = args[3].(string)
+		}
+		var arg4 config.Repo
+		if args[4] != nil {
+			arg4 = args[4].(config.Repo)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
 			arg3,
+			arg4,
 		)
 	})
 	return _c
@@ -112,7 +118,7 @@ func (_c *MockAdder_Add_Call) Return(report addcontroller.Report, err error) *Mo
 	return _c
 }
 
-func (_c *MockAdder_Add_Call) RunAndReturn(run func(ctx context.Context, f config.Factory, root string, repo config.Repo) (addcontroller.Report, error)) *MockAdder_Add_Call {
+func (_c *MockAdder_Add_Call) RunAndReturn(run func(ctx context.Context, f config.Factory, path string, root string, repo config.Repo) (addcontroller.Report, error)) *MockAdder_Add_Call {
 	_c.Call.Return(run)
 	return _c
 }
