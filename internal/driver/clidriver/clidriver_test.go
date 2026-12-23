@@ -476,7 +476,7 @@ func TestBumpReportsADependencyNobodyDeclares(t *testing.T) {
 	assert.Contains(t, err.Error(), "the factory declares: go:sigs.k8s.io/yaml")
 }
 
-func TestCheckoutPutsMembersOnTheirSHAsThenSyncs(t *testing.T) {
+func TestCheckoutPutsMembersOnTheirSHAsThenSyncsThenRestoresTheLocks(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
@@ -485,9 +485,14 @@ func TestCheckoutPutsMembersOnTheirSHAsThenSyncs(t *testing.T) {
 		revisioncontroller.Result{
 			Revision: "abc123",
 			Repos:    map[string]string{"golden-go": "aaaaaaaaaaaaaaaa", "golden-rs": "bbb"},
-			Locks:    []string{"golden-go/go.sum"},
 		}, nil).Once()
 	h.expectSync()
+	h.revise.EXPECT().RestoreLocks(mock.Anything, mock.Anything, mock.Anything, "abc123").
+		RunAndReturn(func(context.Context, config.Factory, string, string) ([]string, error) {
+			h.sync.AssertNumberOfCalls(t, "Sync", 1)
+
+			return []string{"golden-go/go.sum"}, nil
+		}).Once()
 
 	require.NoError(t, h.driver.Run(t.Context(), []string{"checkout", "abc123"}))
 
@@ -497,6 +502,20 @@ func TestCheckoutPutsMembersOnTheirSHAsThenSyncs(t *testing.T) {
 	assert.Contains(t, got, "restored lock golden-go/go.sum")
 	assert.Less(t, strings.Index(got, "golden-go"), strings.Index(got, "golden-rs"),
 		"members print in a stable order")
+}
+
+func TestCheckoutReportsALockThatCannotBeRestored(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.reads(factory)
+	h.revise.EXPECT().Checkout(mock.Anything, mock.Anything, mock.Anything, "abc123").
+		Return(revisioncontroller.Result{Revision: "abc123"}, nil).Once()
+	h.expectSync()
+	h.revise.EXPECT().RestoreLocks(mock.Anything, mock.Anything, mock.Anything, "abc123").
+		Return(nil, assert.AnError).Once()
+
+	require.ErrorIs(t, h.driver.Run(t.Context(), []string{"checkout", "abc123"}), assert.AnError)
 }
 
 func TestCheckoutNeedsOneRevision(t *testing.T) {

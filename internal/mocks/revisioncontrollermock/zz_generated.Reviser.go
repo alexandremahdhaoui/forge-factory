@@ -116,3 +116,83 @@ func (_c *MockReviser_Checkout_Call) RunAndReturn(run func(ctx context.Context, 
 	_c.Call.Return(run)
 	return _c
 }
+
+// RestoreLocks provides a mock function for the type MockReviser
+func (_mock *MockReviser) RestoreLocks(ctx context.Context, f config.Factory, root string, id string) ([]string, error) {
+	ret := _mock.Called(ctx, f, root, id)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RestoreLocks")
+	}
+
+	var r0 []string
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, config.Factory, string, string) ([]string, error)); ok {
+		return returnFunc(ctx, f, root, id)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, config.Factory, string, string) []string); ok {
+		r0 = returnFunc(ctx, f, root, id)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]string)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, config.Factory, string, string) error); ok {
+		r1 = returnFunc(ctx, f, root, id)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockReviser_RestoreLocks_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RestoreLocks'
+type MockReviser_RestoreLocks_Call struct {
+	*mock.Call
+}
+
+// RestoreLocks is a helper method to define mock.On call
+//   - ctx context.Context
+//   - f config.Factory
+//   - root string
+//   - id string
+func (_e *MockReviser_Expecter) RestoreLocks(ctx any, f any, root any, id any) *MockReviser_RestoreLocks_Call {
+	return &MockReviser_RestoreLocks_Call{Call: _e.mock.On("RestoreLocks", ctx, f, root, id)}
+}
+
+func (_c *MockReviser_RestoreLocks_Call) Run(run func(ctx context.Context, f config.Factory, root string, id string)) *MockReviser_RestoreLocks_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 config.Factory
+		if args[1] != nil {
+			arg1 = args[1].(config.Factory)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		var arg3 string
+		if args[3] != nil {
+			arg3 = args[3].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *MockReviser_RestoreLocks_Call) Return(strings []string, err error) *MockReviser_RestoreLocks_Call {
+	_c.Call.Return(strings, err)
+	return _c
+}
+
+func (_c *MockReviser_RestoreLocks_Call) RunAndReturn(run func(ctx context.Context, f config.Factory, root string, id string) ([]string, error)) *MockReviser_RestoreLocks_Call {
+	_c.Call.Return(run)
+	return _c
+}

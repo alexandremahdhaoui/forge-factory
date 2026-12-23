@@ -24,11 +24,6 @@ const (
 
 	KindRevision = "revision"
 
-	// KindDependencyLock is the record family forge-ci mints alongside a
-	// revision: one record per lockfile, keyed <revision>/<path>, carrying
-	// the content and its sha256. Checkout restores them so a frozen build
-	// of the checked-out revision verifies against the closure it was
-	// actually proven with.
 	KindDependencyLock = "dependency-lock"
 )
 
@@ -38,9 +33,6 @@ var (
 	ErrMissing  = errors.New("a repo the revision names is not checked out")
 )
 
-// Revision is the internal shape. It matches forge-revision-spec's schema and
-// is decoded from the engine's wire types at this boundary, so the engine's
-// choices never reach the controllers.
 type Revision struct {
 	ID    string
 	Repos map[string]string
@@ -54,26 +46,14 @@ type getInput struct {
 }
 
 type getOutput struct {
-	Found bool `json:"found"`
-
-	// The contract carries a payload as a JSON document in a string, not as an
-	// object. Reading it as a map fails against every conforming engine.
+	Found   bool   `json:"found"`
 	Payload string `json:"payload,omitempty"`
 }
 
-// The wire type is generated from forge-revision-spec's schema, so a change to
-// the contract is a compile error here rather than a silent misread. It is
-// mapped into the internal shape at this boundary and goes no further.
-
-// listOutput is the list tool's answer: keys relative to the asked-for
-// prefix, slash-separated.
 type listOutput struct {
 	Keys []string `json:"keys"`
 }
 
-// lockRecord mirrors what forge-ci stores per lockfile. The content rides in
-// a string - a byte array marshals to base64 and the generated MCP schema
-// refuses it.
 type lockRecord struct {
 	Revision string `json:"revision"`
 	Path     string `json:"path"`
@@ -81,20 +61,14 @@ type lockRecord struct {
 	Lockfile string `json:"lockfile"`
 }
 
-// Result is what a checkout did, so a caller can print it.
 type Result struct {
 	Revision string            `json:"revision"`
 	Repos    map[string]string `json:"repos"`
-
-	// Locks are the lockfile paths restored from the revision's
-	// dependency-lock records, root-relative and sorted. Empty for a
-	// revision minted before lock recording existed.
-	Locks []string `json:"locks,omitempty"`
 }
 
-// Reviser is what a driver accepts, declared in the package that implements it.
 type Reviser interface {
 	Checkout(ctx context.Context, f config.Factory, root, id string) (Result, error)
+	RestoreLocks(ctx context.Context, f config.Factory, root, id string) ([]string, error)
 }
 
 type Controller struct {
@@ -109,8 +83,6 @@ func New(caller engineadapter.Caller, fs fsadapter.FS, git gitadapter.Git) *Cont
 	return &Controller{caller: caller, fs: fs, git: git}
 }
 
-// Get reads one revision through the state engine. forge-factory speaks the
-// same transport as forge-ci and imports none of it.
 func (c *Controller) Get(ctx context.Context, f config.Factory, id string) (Revision, error) {
 	if f.State == nil {
 		return Revision{}, ErrNoState
@@ -172,9 +144,6 @@ func decode(id, payload string) (Revision, error) {
 	return rev, nil
 }
 
-// Checkout puts every member on the SHA the revision proved. A repo the
-// revision does not name is left alone, because the revision says nothing
-// about it.
 func (c *Controller) Checkout(ctx context.Context, f config.Factory, root, id string) (Result, error) {
 	rev, err := c.Get(ctx, f, id)
 	if err != nil {
@@ -207,25 +176,18 @@ func (c *Controller) Checkout(ctx context.Context, f config.Factory, root, id st
 		result.Repos[repo.Name] = sha
 	}
 
-	locks, err := c.restoreLocks(ctx, f, root, rev.ID)
-	if err != nil {
-		return Result{}, err
-	}
-
-	result.Locks = locks
-
 	return result, nil
 }
 
-// restoreLocks writes the revision's dependency-lock records back into the
-// workspace, so the checked-out tree carries the exact closure the revision
-// was proven with. A revision minted before lock recording existed has no
-// records, which is an empty list, not an error.
-func (c *Controller) restoreLocks(
+func (c *Controller) RestoreLocks(
 	ctx context.Context,
 	f config.Factory,
 	root, id string,
 ) ([]string, error) {
+	if f.State == nil {
+		return nil, ErrNoState
+	}
+
 	spec := specWithLockKind(f.State.Spec)
 
 	var listed listOutput
@@ -249,8 +211,6 @@ func (c *Controller) restoreLocks(
 			return nil, fmt.Errorf("reading dependency lock %q: %w", key, err)
 		}
 
-		// The list just named it, so an absent record is a store that
-		// changed under the read, never an ordinary miss.
 		if !out.Found {
 			return nil, fmt.Errorf("reading dependency lock %q: the store listed it and then did not hold it", key)
 		}
@@ -290,12 +250,6 @@ func (c *Controller) restoreLocks(
 	return locks, nil
 }
 
-// specWithLockKind hands the state engine a spec that names the
-// dependency-lock kind. The kind list is per-request caller configuration on
-// a conforming store, so asking for it is always safe: a store that never
-// recorded a lock answers an empty list. Without this, a checkout against a
-// pipeline that predates lock recording would fail on an unknown kind
-// instead of restoring nothing.
 func specWithLockKind(spec map[string]any) map[string]any {
 	out := make(map[string]any, len(spec)+1)
 	for k, v := range spec {

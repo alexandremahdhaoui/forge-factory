@@ -58,8 +58,6 @@ func answers(t *testing.T, caller *engineadaptermock.MockCaller, payload any) {
 		}).Once()
 }
 
-// lists pins the one list call the restore pass makes, answering the given
-// keys relative to the revision's prefix.
 func lists(t *testing.T, caller *engineadaptermock.MockCaller, keys ...string) {
 	t.Helper()
 
@@ -72,9 +70,6 @@ func lists(t *testing.T, caller *engineadaptermock.MockCaller, keys ...string) {
 		}).Once()
 }
 
-// lockPayload builds a stored dependency-lock record whose sha256 the test
-// computes for itself, so the controller's verification is checked against an
-// independent hash rather than its own.
 func lockPayload(t *testing.T, revision, path, content string) map[string]any {
 	t.Helper()
 
@@ -91,8 +86,6 @@ func lockPayload(t *testing.T, revision, path, content string) map[string]any {
 	return map[string]any{"found": true, "payload": string(payload)}
 }
 
-// found builds what a conforming engine answers. The contract carries a payload
-// as a JSON document in a string, not as an object.
 func found(repos map[string]string, dirty []string) map[string]any {
 	payload, err := json.Marshal(map[string]any{
 		"id":    "abc123",
@@ -247,7 +240,6 @@ func TestCheckoutPutsEveryNamedMemberOnItsSHA(t *testing.T) {
 
 	caller := engineadaptermock.NewMockCaller(t)
 	answers(t, caller, found(map[string]string{"golden-go": "aaa", "golden-rust": "bbb"}, nil))
-	lists(t, caller)
 
 	git := gitadaptermock.NewMockGit(t)
 	git.EXPECT().IsRepo(mock.Anything, "/w/golden-go").Return(true, nil).Once()
@@ -268,7 +260,6 @@ func TestCheckoutLeavesAMemberTheRevisionDoesNotName(t *testing.T) {
 
 	caller := engineadaptermock.NewMockCaller(t)
 	answers(t, caller, found(map[string]string{"golden-go": "aaa"}, nil))
-	lists(t, caller)
 
 	git := gitadaptermock.NewMockGit(t)
 	git.EXPECT().IsRepo(mock.Anything, "/w/golden-go").Return(true, nil).Once()
@@ -327,11 +318,10 @@ func TestCheckoutStopsWhenTheRepoCheckFails(t *testing.T) {
 	require.ErrorIs(t, err, assert.AnError)
 }
 
-func TestCheckoutRestoresTheRevisionsDependencyLocks(t *testing.T) {
+func TestRestoreLocksWritesTheRevisionsDependencyLocks(t *testing.T) {
 	t.Parallel()
 
 	caller := engineadaptermock.NewMockCaller(t)
-	answers(t, caller, found(map[string]string{"golden-go": "aaa"}, nil))
 
 	var listSeen map[string]any
 
@@ -379,43 +369,48 @@ func TestCheckoutRestoresTheRevisionsDependencyLocks(t *testing.T) {
 			return json.Unmarshal(payload, out)
 		}).Times(2)
 
-	git := gitadaptermock.NewMockGit(t)
-	git.EXPECT().IsRepo(mock.Anything, "/w/golden-go").Return(true, nil).Once()
-	git.EXPECT().Checkout(mock.Anything, "/w/golden-go", "aaa").Return(nil).Once()
-
 	fs := fsadaptermock.NewMockFS(t)
 	fs.EXPECT().MkdirAll("/w/golden-go").Return(nil).Once()
 	fs.EXPECT().MkdirAll("/w/golden-rust").Return(nil).Once()
 	fs.EXPECT().WriteFile("/w/golden-go/go.sum", []byte("sum lines\n")).Return(nil).Once()
 	fs.EXPECT().WriteFile("/w/golden-rust/Cargo.lock", []byte("[[package]]\n")).Return(nil).Once()
 
-	c := revisioncontroller.New(caller, fs, git)
+	c := revisioncontroller.New(caller, fs, gitadaptermock.NewMockGit(t))
 
-	result, err := c.Checkout(t.Context(), parse(t, factory), "/w", "abc123")
+	locks, err := c.RestoreLocks(t.Context(), parse(t, factory), "/w", "abc123")
 	require.NoError(t, err)
 
-	assert.Equal(t, []string{"golden-go/go.sum", "golden-rust/Cargo.lock"}, result.Locks,
+	assert.Equal(t, []string{"golden-go/go.sum", "golden-rust/Cargo.lock"}, locks,
 		"the restored paths are reported sorted")
 	assert.Equal(t, []string{"abc123/golden-go/go.sum", "abc123/golden-rust/Cargo.lock"}, getKeys,
 		"records are fetched under the revision's prefix, in sorted order")
 
-	// The kind list is per-request caller configuration: checkout must name
-	// the dependency-lock kind itself, or a store whose pipeline never
-	// declared it refuses the list instead of answering empty.
 	spec, ok := listSeen["spec"].(map[string]any)
 	require.True(t, ok)
-	assert.Contains(t, spec["kinds"], "dependency-lock")
+	assert.Contains(t, spec["kinds"], "dependency-lock",
+		"a store whose pipeline never declared the kind answers an empty list instead of a refusal")
 	assert.Equal(t, "../golden-state", spec["path"], "the factory's own spec keys ride along")
 }
 
-func TestCheckoutDoesNotDuplicateADeclaredLockKind(t *testing.T) {
+func TestRestoreLocksRefusesAFactoryWithNoStateEngine(t *testing.T) {
+	t.Parallel()
+
+	f := parse(t, factory)
+	f.State = nil
+
+	c := revisioncontroller.New(engineadaptermock.NewMockCaller(t), fsadaptermock.NewMockFS(t), gitadaptermock.NewMockGit(t))
+
+	_, err := c.RestoreLocks(t.Context(), f, "/w", "abc")
+	require.ErrorIs(t, err, revisioncontroller.ErrNoState)
+}
+
+func TestRestoreLocksDoesNotDuplicateADeclaredLockKind(t *testing.T) {
 	t.Parallel()
 
 	withKinds := factory + `    kinds: [dependency-lock]
 `
 
 	caller := engineadaptermock.NewMockCaller(t)
-	answers(t, caller, found(nil, nil))
 
 	var listSeen map[string]any
 
@@ -430,9 +425,9 @@ func TestCheckoutDoesNotDuplicateADeclaredLockKind(t *testing.T) {
 
 	c := revisioncontroller.New(caller, fsadaptermock.NewMockFS(t), gitadaptermock.NewMockGit(t))
 
-	result, err := c.Checkout(t.Context(), parse(t, withKinds), "/w", "abc123")
+	locks, err := c.RestoreLocks(t.Context(), parse(t, withKinds), "/w", "abc123")
 	require.NoError(t, err)
-	assert.Empty(t, result.Locks)
+	assert.Empty(t, locks)
 
 	spec, ok := listSeen["spec"].(map[string]any)
 	require.True(t, ok)
@@ -440,11 +435,10 @@ func TestCheckoutDoesNotDuplicateADeclaredLockKind(t *testing.T) {
 		"a kind the pipeline already declares is not named twice")
 }
 
-func TestCheckoutRefusesALockThatDoesNotHashToItsRecord(t *testing.T) {
+func TestRestoreLocksRefusesALockThatDoesNotHashToItsRecord(t *testing.T) {
 	t.Parallel()
 
 	caller := engineadaptermock.NewMockCaller(t)
-	answers(t, caller, found(nil, nil))
 	lists(t, caller, "golden-go/go.sum")
 
 	record, err := json.Marshal(map[string]any{
@@ -465,17 +459,16 @@ func TestCheckoutRefusesALockThatDoesNotHashToItsRecord(t *testing.T) {
 
 	c := revisioncontroller.New(caller, fsadaptermock.NewMockFS(t), gitadaptermock.NewMockGit(t))
 
-	_, err = c.Checkout(t.Context(), parse(t, factory), "/w", "abc123")
+	_, err = c.RestoreLocks(t.Context(), parse(t, factory), "/w", "abc123")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "does not hash to the recorded sha256")
 }
 
-func TestCheckoutRefusesALockPathThatEscapesTheWorkspace(t *testing.T) {
+func TestRestoreLocksRefusesALockPathThatEscapesTheWorkspace(t *testing.T) {
 	t.Parallel()
 
 	for _, path := range []string{"../evil", "/etc/passwd", "a/../../evil"} {
 		caller := engineadaptermock.NewMockCaller(t)
-		answers(t, caller, found(nil, nil))
 		lists(t, caller, "whatever")
 
 		caller.EXPECT().Call(mock.Anything, mock.Anything, "get", mock.Anything, mock.Anything).
@@ -488,72 +481,68 @@ func TestCheckoutRefusesALockPathThatEscapesTheWorkspace(t *testing.T) {
 
 		c := revisioncontroller.New(caller, fsadaptermock.NewMockFS(t), gitadaptermock.NewMockGit(t))
 
-		_, err := c.Checkout(t.Context(), parse(t, factory), "/w", "abc123")
+		_, err := c.RestoreLocks(t.Context(), parse(t, factory), "/w", "abc123")
 		require.Error(t, err, path)
 		assert.Contains(t, err.Error(), "escapes the workspace", path)
 	}
 }
 
-func TestCheckoutStopsWhenTheLockListFails(t *testing.T) {
+func TestRestoreLocksStopsWhenTheLockListFails(t *testing.T) {
 	t.Parallel()
 
 	caller := engineadaptermock.NewMockCaller(t)
-	answers(t, caller, found(nil, nil))
 	caller.EXPECT().Call(mock.Anything, mock.Anything, "list", mock.Anything, mock.Anything).
 		Return(assert.AnError).Once()
 
 	c := revisioncontroller.New(caller, fsadaptermock.NewMockFS(t), gitadaptermock.NewMockGit(t))
 
-	_, err := c.Checkout(t.Context(), parse(t, factory), "/w", "abc123")
+	_, err := c.RestoreLocks(t.Context(), parse(t, factory), "/w", "abc123")
 	require.ErrorIs(t, err, assert.AnError)
 }
 
-func TestCheckoutStopsWhenAListedLockIsNotHeld(t *testing.T) {
+func TestRestoreLocksStopsWhenAListedLockIsNotHeld(t *testing.T) {
 	t.Parallel()
 
 	caller := engineadaptermock.NewMockCaller(t)
-	answers(t, caller, found(nil, nil))
 	lists(t, caller, "golden-go/go.sum")
 	answers(t, caller, map[string]any{"found": false})
 
 	c := revisioncontroller.New(caller, fsadaptermock.NewMockFS(t), gitadaptermock.NewMockGit(t))
 
-	_, err := c.Checkout(t.Context(), parse(t, factory), "/w", "abc123")
+	_, err := c.RestoreLocks(t.Context(), parse(t, factory), "/w", "abc123")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "listed it and then did not hold it")
 }
 
-func TestCheckoutStopsWhenALockRecordIsNotALockRecord(t *testing.T) {
+func TestRestoreLocksStopsWhenALockRecordIsNotALockRecord(t *testing.T) {
 	t.Parallel()
 
 	caller := engineadaptermock.NewMockCaller(t)
-	answers(t, caller, found(nil, nil))
 	lists(t, caller, "golden-go/go.sum")
 	answers(t, caller, map[string]any{"found": true, "payload": "not json"})
 
 	c := revisioncontroller.New(caller, fsadaptermock.NewMockFS(t), gitadaptermock.NewMockGit(t))
 
-	_, err := c.Checkout(t.Context(), parse(t, factory), "/w", "abc123")
+	_, err := c.RestoreLocks(t.Context(), parse(t, factory), "/w", "abc123")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not a lock record")
 }
 
-func TestCheckoutStopsWhenALockGetFails(t *testing.T) {
+func TestRestoreLocksStopsWhenALockGetFails(t *testing.T) {
 	t.Parallel()
 
 	caller := engineadaptermock.NewMockCaller(t)
-	answers(t, caller, found(nil, nil))
 	lists(t, caller, "golden-go/go.sum")
 	caller.EXPECT().Call(mock.Anything, mock.Anything, "get", mock.Anything, mock.Anything).
 		Return(assert.AnError).Once()
 
 	c := revisioncontroller.New(caller, fsadaptermock.NewMockFS(t), gitadaptermock.NewMockGit(t))
 
-	_, err := c.Checkout(t.Context(), parse(t, factory), "/w", "abc123")
+	_, err := c.RestoreLocks(t.Context(), parse(t, factory), "/w", "abc123")
 	require.ErrorIs(t, err, assert.AnError)
 }
 
-func TestCheckoutStopsWhenALockCannotBeWritten(t *testing.T) {
+func TestRestoreLocksStopsWhenALockCannotBeWritten(t *testing.T) {
 	t.Parallel()
 
 	answersLock := func(caller *engineadaptermock.MockCaller) {
@@ -570,7 +559,6 @@ func TestCheckoutStopsWhenALockCannotBeWritten(t *testing.T) {
 		t.Parallel()
 
 		caller := engineadaptermock.NewMockCaller(t)
-		answers(t, caller, found(nil, nil))
 		lists(t, caller, "golden-go/go.sum")
 		answersLock(caller)
 
@@ -579,7 +567,7 @@ func TestCheckoutStopsWhenALockCannotBeWritten(t *testing.T) {
 
 		c := revisioncontroller.New(caller, fs, gitadaptermock.NewMockGit(t))
 
-		_, err := c.Checkout(t.Context(), parse(t, factory), "/w", "abc123")
+		_, err := c.RestoreLocks(t.Context(), parse(t, factory), "/w", "abc123")
 		require.ErrorIs(t, err, assert.AnError)
 	})
 
@@ -587,7 +575,6 @@ func TestCheckoutStopsWhenALockCannotBeWritten(t *testing.T) {
 		t.Parallel()
 
 		caller := engineadaptermock.NewMockCaller(t)
-		answers(t, caller, found(nil, nil))
 		lists(t, caller, "golden-go/go.sum")
 		answersLock(caller)
 
@@ -597,7 +584,7 @@ func TestCheckoutStopsWhenALockCannotBeWritten(t *testing.T) {
 
 		c := revisioncontroller.New(caller, fs, gitadaptermock.NewMockGit(t))
 
-		_, err := c.Checkout(t.Context(), parse(t, factory), "/w", "abc123")
+		_, err := c.RestoreLocks(t.Context(), parse(t, factory), "/w", "abc123")
 		require.ErrorIs(t, err, assert.AnError)
 	})
 }

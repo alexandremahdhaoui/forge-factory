@@ -664,7 +664,22 @@ func (d *Driver) runCheckout(
 		return err
 	}
 
-	return d.runSync(ctx, f, path, root)
+	if err := d.runSync(ctx, f, path, root); err != nil {
+		return err
+	}
+
+	locks, err := d.revise.RestoreLocks(ctx, f, root, result.Revision)
+	if err != nil {
+		return err
+	}
+
+	for _, lock := range locks {
+		if err := d.write(fmt.Sprintf("restored lock %s\n", lock)); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 func parseFlags(fs *flag.FlagSet, args []string) error {
@@ -844,10 +859,6 @@ func renderCheckout(result revisioncontroller.Result) string {
 
 	for _, name := range names {
 		fmt.Fprintf(&b, "  %s %s\n", name, short(result.Repos[name]))
-	}
-
-	for _, lock := range result.Locks {
-		fmt.Fprintf(&b, "  restored lock %s\n", lock)
 	}
 
 	return b.String()
