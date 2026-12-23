@@ -61,9 +61,11 @@ func TestCloneLeavesAMemberThatIsAlreadyThere(t *testing.T) {
 
 	fs := fsadaptermock.NewMockFS(t)
 	fs.EXPECT().Exists("/w/golden-go").Return(true, nil).Once()
+	fs.EXPECT().Exists("/w/golden-go/.git").Return(true, nil).Once()
 	fs.EXPECT().Exists("/w/golden-rust").Return(false, nil).Once()
 
 	git := gitadaptermock.NewMockGit(t)
+	git.EXPECT().OriginURL(mock.Anything, "/w/golden-go").Return("https://github.com/x/golden-go", nil).Once()
 	git.EXPECT().Clone(mock.Anything, mock.Anything, "/w/golden-rust").Return(nil).Once()
 
 	report, err := clonecontroller.New(fs, git).Clone(t.Context(), parse(t, factory), "/w")
@@ -77,7 +79,7 @@ func TestCloneStopsWhenGitFails(t *testing.T) {
 	t.Parallel()
 
 	fs := fsadaptermock.NewMockFS(t)
-	fs.EXPECT().Exists(mock.Anything).Return(false, nil).Once()
+	fs.EXPECT().Exists(mock.Anything).Return(false, nil).Twice()
 
 	git := gitadaptermock.NewMockGit(t)
 	git.EXPECT().Clone(mock.Anything, mock.Anything, mock.Anything).Return(assert.AnError).Once()
@@ -87,13 +89,54 @@ func TestCloneStopsWhenGitFails(t *testing.T) {
 	assert.Contains(t, err.Error(), "cloning golden-go")
 }
 
-func TestCloneReportsADiskFailure(t *testing.T) {
+func TestCloneNamesEveryDirectoryItRefusesAndClonesNothing(t *testing.T) {
 	t.Parallel()
 
 	fs := fsadaptermock.NewMockFS(t)
-	fs.EXPECT().Exists(mock.Anything).Return(false, assert.AnError).Once()
+	fs.EXPECT().Exists("/w/golden-go").Return(true, nil).Once()
+	fs.EXPECT().Exists("/w/golden-go/.git").Return(false, nil).Once()
+	fs.EXPECT().Exists("/w/golden-rust").Return(true, nil).Once()
+	fs.EXPECT().Exists("/w/golden-rust/.git").Return(true, nil).Once()
 
-	_, err := clonecontroller.New(fs, gitadaptermock.NewMockGit(t)).
-		Clone(t.Context(), parse(t, factory), "/w")
-	require.ErrorIs(t, err, assert.AnError)
+	git := gitadaptermock.NewMockGit(t)
+	git.EXPECT().OriginURL(mock.Anything, "/w/golden-rust").Return("git@github.com:y/golden-rust.git", nil).Once()
+
+	_, err := clonecontroller.New(fs, git).Clone(t.Context(), parse(t, factory), "/w")
+	require.ErrorIs(t, err, clonecontroller.ErrNotARepo)
+	require.ErrorIs(t, err, clonecontroller.ErrOtherOrigin)
+	assert.Contains(t, err.Error(), "/w/golden-go. Move the directory away")
+	assert.Contains(t, err.Error(), `"git@github.com:y/golden-rust.git"`)
+	assert.Contains(t, err.Error(), `"git@github.com:x/golden-rust.git"`)
+}
+
+func TestCloneReportsEveryFailedInspectionOfAMember(t *testing.T) {
+	t.Parallel()
+
+	for _, failing := range []struct {
+		action string
+		expect func(fs *fsadaptermock.MockFS, git *gitadaptermock.MockGit)
+	}{
+		{"inspecting the directory of golden-go", func(fs *fsadaptermock.MockFS, _ *gitadaptermock.MockGit) {
+			fs.EXPECT().Exists("/w/golden-go").Return(false, assert.AnError).Once()
+		}},
+		{"inspecting the directory of golden-go", func(fs *fsadaptermock.MockFS, _ *gitadaptermock.MockGit) {
+			fs.EXPECT().Exists("/w/golden-go").Return(true, nil).Once()
+			fs.EXPECT().Exists("/w/golden-go/.git").Return(false, assert.AnError).Once()
+		}},
+		{"comparing the origin of golden-go", func(fs *fsadaptermock.MockFS, git *gitadaptermock.MockGit) {
+			fs.EXPECT().Exists("/w/golden-go").Return(true, nil).Once()
+			fs.EXPECT().Exists("/w/golden-go/.git").Return(true, nil).Once()
+			git.EXPECT().OriginURL(mock.Anything, "/w/golden-go").Return("", assert.AnError).Once()
+		}},
+	} {
+		fs := fsadaptermock.NewMockFS(t)
+		fs.EXPECT().Exists("/w/golden-rust").Return(false, nil).Once()
+
+		git := gitadaptermock.NewMockGit(t)
+		failing.expect(fs, git)
+
+		_, err := clonecontroller.New(fs, git).Clone(t.Context(), parse(t, factory), "/w")
+		require.ErrorIs(t, err, assert.AnError)
+		assert.Contains(t, err.Error(), failing.action)
+	}
 }
