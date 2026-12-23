@@ -15,12 +15,10 @@ var (
 	ErrNotFound  = errors.New("no dependency by that name is declared")
 	ErrAmbiguous = errors.New("more than one language declares that dependency")
 	ErrExists    = errors.New("a repo by that name is already a member")
+	ErrURLExists = errors.New("a repo with that url is already a member")
 	ErrNoRepos   = errors.New("the factory declares no repos list to append to")
 )
 
-// Edits change the factory in place, line by line, so comments and ordering
-// survive. Re-marshalling the parsed document would rewrite the whole file and
-// throw both away.
 type Edit struct {
 	Line int
 	Was  string
@@ -29,8 +27,6 @@ type Edit struct {
 
 var depLine = regexp.MustCompile(`^(\s+)("?)([^"\s][^:]*?)("?):\s*(.*?)\s*$`)
 
-// Bump rewrites the version of one dependency. A bare name must be declared by
-// exactly one language. Prefix it with the language to name it exactly.
 func Bump(raw []byte, dep, version string) ([]byte, Edit, error) {
 	language, name := split(dep)
 
@@ -106,9 +102,6 @@ func Bump(raw []byte, dep, version string) ([]byte, Edit, error) {
 	return out, Edit{Line: at + 1, Was: was, Now: now}, nil
 }
 
-// PrunePins rewrites named dependencies with their pin fields dropped, keeping
-// track and wraps. The deps are language:name pairs, the shape DeadPin
-// answers. Entries must be inline objects - the only shape sync writes.
 func PrunePins(raw []byte, deps []string) ([]byte, []Edit, error) {
 	f, err := config.Parse(raw)
 	if err != nil {
@@ -159,8 +152,6 @@ func PrunePins(raw []byte, deps []string) ([]byte, []Edit, error) {
 	return out, edits, nil
 }
 
-// findDep locates one dependency line by language and name, in either the
-// dependencies or the devDependencies section.
 func findDep(lines []string, language, name string) int {
 	var (
 		inDeps  bool
@@ -204,7 +195,6 @@ func findDep(lines []string, language, name string) int {
 	return -1
 }
 
-// Add appends a member to the repos list.
 func Add(raw []byte, repo config.Repo) ([]byte, Edit, error) {
 	f, err := config.Parse(raw)
 	if err != nil {
@@ -214,6 +204,10 @@ func Add(raw []byte, repo config.Repo) ([]byte, Edit, error) {
 	for _, r := range f.Repos {
 		if r.Name == repo.Name {
 			return nil, Edit{}, fmt.Errorf("adding %q: %w", repo.Name, ErrExists)
+		}
+
+		if SameRepository(r.URL, repo.URL) {
+			return nil, Edit{}, fmt.Errorf("adding %q: %w: %s is the url of %q", repo.Name, ErrURLExists, r.URL, r.Name)
 		}
 	}
 
@@ -227,7 +221,10 @@ func Add(raw []byte, repo config.Repo) ([]byte, Edit, error) {
 	block := []string{
 		fmt.Sprintf("  - name: %s", repo.Name),
 		fmt.Sprintf("    url: %s", quote(repo.URL)),
-		fmt.Sprintf("    languages: [%s]", strings.Join(repo.Languages, ", ")),
+	}
+
+	if len(repo.Languages) > 0 {
+		block = append(block, fmt.Sprintf("    languages: [%s]", strings.Join(repo.Languages, ", ")))
 	}
 
 	merged := append([]string{}, lines[:at+1]...)
@@ -243,8 +240,26 @@ func Add(raw []byte, repo config.Repo) ([]byte, Edit, error) {
 	return out, Edit{Line: at + 2, Now: strings.Join(block, "\n")}, nil
 }
 
-// lastRepoLine finds the end of the repos list, so an addition lands inside it
-// rather than after whatever section follows.
+func SameRepository(a, b string) bool {
+	return hostAndPath(a) == hostAndPath(b)
+}
+
+func hostAndPath(url string) string {
+	url = strings.TrimSuffix(strings.TrimRight(url, "/"), ".git")
+
+	if _, rest, found := strings.Cut(url, "://"); found {
+		url = rest
+	} else if host, path, found := strings.Cut(url, ":"); found && !strings.Contains(host, "/") {
+		url = host + "/" + strings.TrimPrefix(path, "/")
+	}
+
+	if user, rest, found := strings.Cut(url, "@"); found && !strings.Contains(user, "/") {
+		url = rest
+	}
+
+	return url
+}
+
 func lastRepoLine(lines []string) int {
 	start := -1
 
@@ -265,7 +280,7 @@ func lastRepoLine(lines []string) int {
 	for i := start + 1; i < len(lines); i++ {
 		line := lines[i]
 
-		if strings.TrimSpace(line) == "" {
+		if strings.TrimSpace(line) == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
 
@@ -279,8 +294,6 @@ func lastRepoLine(lines []string) int {
 	return last
 }
 
-// Dependencies lists every declared dependency as language and name, sorted, so
-// a caller can suggest one when a bump misses.
 func Dependencies(f config.Factory) []string {
 	out := []string{}
 
@@ -303,8 +316,6 @@ func split(dep string) (language, name string) {
 	return "", dep
 }
 
-// quote keeps a version yaml reads as a string. A bare 1 or 2 parses as a
-// number and every dependency version is a string.
 func quote(v string) string {
 	if v == "" {
 		return `""`

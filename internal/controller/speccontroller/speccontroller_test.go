@@ -95,9 +95,6 @@ func TestBumpTakesALanguagePrefixToPickOne(t *testing.T) {
 func TestBumpRefusesAnEditThatBreaksTheFactory(t *testing.T) {
 	t.Parallel()
 
-	// An empty version used to be tolerated; under a register it means
-	// "resolve from the register", which needs a register block, so the
-	// re-parse refuses the edit.
 	_, _, err := speccontroller.Bump([]byte(factory), "go:sigs.k8s.io/yaml", "")
 	require.Error(t, err, "an empty version now means the register, and this factory has none")
 
@@ -201,13 +198,70 @@ repos:
 `
 
 	out, _, err := speccontroller.Add([]byte(minimal), config.Repo{
-		Name: "b", URL: "u", Languages: []string{"go"},
+		Name: "b", URL: "v", Languages: []string{"go"},
 	})
 	require.NoError(t, err)
 
 	f, err := config.Parse(out)
 	require.NoError(t, err)
 	require.Len(t, f.Repos, 2)
+}
+
+func TestAddWritesNoLanguagesLineForARepositoryWithoutALanguage(t *testing.T) {
+	t.Parallel()
+
+	out, edit, err := speccontroller.Add([]byte(factory), config.Repo{Name: "golden-state", URL: "v"})
+	require.NoError(t, err)
+	assert.Equal(t, "  - name: golden-state\n    url: v", edit.Now)
+
+	f, err := config.Parse(out)
+	require.NoError(t, err)
+	assert.Empty(t, f.Repos[2].Languages)
+}
+
+func TestAddNeverSplitsAnEntryThatHoldsACommentInTheFirstColumn(t *testing.T) {
+	t.Parallel()
+
+	commented := strings.Replace(factory, "    languages: [rust]\n", "# a note\n    languages: [rust]\n", 1)
+
+	out, _, err := speccontroller.Add([]byte(commented), config.Repo{Name: "golden-state", URL: "v"})
+	require.NoError(t, err)
+
+	f, err := config.Parse(out)
+	require.NoError(t, err)
+	require.Len(t, f.Repos, 3)
+	assert.Equal(t, []string{"rust"}, f.Repos[1].Languages)
+	assert.Equal(t, "golden-state", f.Repos[2].Name)
+}
+
+func TestAddRefusesAURLThatAMemberDeclaresInAnotherSpelling(t *testing.T) {
+	t.Parallel()
+
+	for _, url := range []string{
+		"git@github.com:x/golden-go.git",
+		"git@github.com:x/golden-go",
+		"https://github.com/x/golden-go",
+		"https://github.com/x/golden-go.git/",
+		"ssh://git@github.com/x/golden-go.git",
+	} {
+		_, _, err := speccontroller.Add([]byte(factory), config.Repo{Name: "golden-two", URL: url})
+		require.ErrorIs(t, err, speccontroller.ErrURLExists, url)
+		assert.Contains(t, err.Error(), `"golden-go"`, url)
+	}
+}
+
+func TestSameRepositoryKeepsDifferentRepositoriesApart(t *testing.T) {
+	t.Parallel()
+
+	for _, pair := range [][2]string{
+		{"git@github.com:x/a.git", "git@github.com:x/b.git"},
+		{"git@github.com:x/a.git", "git@github.com:y/a.git"},
+		{"git@github.com:x/a.git", "git@example.com:x/a.git"},
+		{"/srv/x@one/a.git", "/srv/x@two/a.git"},
+		{"", "git@github.com:x/a.git"},
+	} {
+		assert.False(t, speccontroller.SameRepository(pair[0], pair[1]), pair)
+	}
 }
 
 const pinned = `version: "1"
