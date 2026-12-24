@@ -1,3 +1,17 @@
+// Copyright 2026 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 // Package installcontroller materializes fetched archives into one prefix.
 // It is the INSTALLED arrow of the runtime lifecycle, and its contract is
 // containment: everything it writes lands under the prefix it was given,
@@ -231,7 +245,7 @@ func (c *Controller) tar(a Fetched, prefix string) ([]string, error) {
 			// absolute target or one climbing out of the prefix escapes
 			// containment exactly like a path would. The judgement is on
 			// where the target RESOLVES, not on its shape: the JRE ships
-			// legal/jdk.localedata/LICENSE -> ../java.base/LICENSE, which
+			// links from legal/jdk.localedata to ../java.base, and each link
 			// climbs one directory and stays squarely inside the prefix.
 			target := hdr.Linkname
 			if filepath.IsAbs(target) {
