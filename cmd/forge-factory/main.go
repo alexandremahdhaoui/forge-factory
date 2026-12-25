@@ -64,7 +64,7 @@ func run(ctx context.Context, args []string) error {
 
 	fs := fsadapter.New()
 	git := gitadapter.New(execadapter.New())
-	caller := engineadapter.NewMCPCaller(".", engineversion.GetEffectiveVersion(version), os.Stderr)
+	caller := engineadapter.NewMCPCaller(engineversion.GetEffectiveVersion(version), os.Stderr)
 
 	sync := synccontroller.New(caller, fs, repoadapter.New(fs), execadapter.New(),
 		resolvecontroller.New(fs, git, time.Now,

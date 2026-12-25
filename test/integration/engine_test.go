@@ -66,7 +66,7 @@ func repoRoot() string {
 }
 
 func caller() *engineadapter.MCPCaller {
-	return engineadapter.NewMCPCaller("", "test", os.Stderr)
+	return engineadapter.NewMCPCaller("test", os.Stderr)
 }
 
 type repo struct {

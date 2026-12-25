@@ -30,7 +30,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/fsadapter"
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/lockadapter"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/toolingcontroller"
-	"github.com/alexandremahdhaoui/forge-factory/internal/types/disttypes"
+	"github.com/alexandremahdhaoui/forge/pkg/registrytypes"
 )
 
 // mapSource is a distribution held in memory: index.json plus assets.
@@ -51,7 +51,7 @@ func distribution(t *testing.T, revision string, tools map[string]string) mapSou
 	t.Helper()
 
 	source := mapSource{}
-	index := disttypes.Index{Revision: revision, Tools: []disttypes.Tool{}}
+	index := registrytypes.Index{Revision: revision, Tools: []registrytypes.Tool{}}
 
 	names := make([]string, 0, len(tools))
 	for name := range tools {
@@ -73,9 +73,9 @@ func distribution(t *testing.T, revision string, tools map[string]string) mapSou
 		asset := name + "_linux_amd64"
 		source[asset] = content
 
-		index.Tools = append(index.Tools, disttypes.Tool{
+		index.Tools = append(index.Tools, registrytypes.Tool{
 			Name: name,
-			Platforms: map[string]disttypes.Platform{
+			Platforms: map[string]registrytypes.Platform{
 				"linux/amd64": {
 					Digest: "sha256:" + hex.EncodeToString(sum[:]),
 					Size:   int64(len(content)),
@@ -213,7 +213,7 @@ func TestAWrongSizeFailsLoud(t *testing.T) {
 
 	source := distribution(t, "abc123def456", map[string]string{"forge": "content"})
 
-	var index disttypes.Index
+	var index registrytypes.Index
 	require.NoError(t, json.Unmarshal(source["index.json"], &index))
 
 	entry := index.Tools[0].Platforms["linux/amd64"]
@@ -230,8 +230,31 @@ func TestAWrongSizeFailsLoud(t *testing.T) {
 	require.ErrorContains(t, err, "bytes")
 }
 
-// A distribution that skips this machine's platform is broken for it, and
-// says so instead of provisioning half a toolchain.
+func TestAnEngineWithoutAProgramForThisPlatformIsSkipped(t *testing.T) {
+	t.Parallel()
+
+	source := distribution(t, "abc123def456", map[string]string{"forge": "content"})
+
+	var index registrytypes.Index
+	require.NoError(t, json.Unmarshal(source["index.json"], &index))
+	index.Tools = append(index.Tools, registrytypes.Tool{Name: "hexagonal-rust", Address: "example.com/gen/cmd/hexagonal-rust", Kind: "mcp-server"})
+
+	raw, err := json.Marshal(index)
+	require.NoError(t, err)
+	source["index.json"] = raw
+
+	root := t.TempDir()
+	report, err := apply(t, toolingcontroller.Request{
+		Root: root, StoreDir: t.TempDir(), Source: source, Platform: "linux/amd64",
+	})
+	require.NoError(t, err)
+	require.Equal(t, []string{"forge"}, report.Installed)
+
+	linked, err := os.ReadDir(filepath.Join(root, ".forge", "bin"))
+	require.NoError(t, err)
+	require.Len(t, linked, 1)
+}
+
 func TestAMissingPlatformFailsLoud(t *testing.T) {
 	t.Parallel()
 

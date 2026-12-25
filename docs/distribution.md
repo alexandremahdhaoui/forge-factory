@@ -36,7 +36,9 @@ one that built, so it publishes what the stages before it proved:
 - ONE release under that same version is created in the engine's `repo`,
   carrying every binary the runs built (plus `spec.assets` globs - the
   door for cross-built files) and `index.json`;
-- every digest in the index is measured on the actual uploaded bytes.
+- every digest in the index is measured on the actual uploaded bytes;
+- an engine without a program for a platform stays in the index with its
+  address, and `sync` provisions only the programs for its own platform.
 
 Members cross-build through their `build-artifacts` test stage:
 `CGO_ENABLED=0`, `-trimpath -ldflags "-s -w"`, linux amd64+arm64, named by
@@ -101,6 +103,16 @@ forge-ci's engines), one rule applies, canonical in forge's
 3. the pinned store view,
 4. PATH - only when nothing pins,
 5. `go run module@pinnedVersion` - never `@latest`.
+
+An engine is a program that a tool of the toolchain starts to do one task.
+Every tool finds its engines with forge's package `pkg/enginestart`. The page
+`docs/user/engine-registry.md` of forge explains the order of the search. A
+program on PATH starts only when its Go package is the complete address of the
+engine and its build is the build of the calling tool.
+
+`sync` writes the engines of every member into `.forge/engines.yaml`, so
+`forge://<name>` works in every member. `forge.yaml` and `forge-dev.yaml` of a
+member declare its engines, and nobody writes a list by hand.
 
 ## The toolchain section
 

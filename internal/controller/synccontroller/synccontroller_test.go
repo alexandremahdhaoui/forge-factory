@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -123,6 +124,16 @@ func newHarness(t *testing.T) *harness {
 	}
 
 	h.c = synccontroller.New(h.caller, h.fs, h.repos, h.runner, passthrough{})
+
+	h.fs.EXPECT().ReadFile(mock.MatchedBy(func(path string) bool {
+		return strings.HasSuffix(path, "/forge.yaml") || strings.HasSuffix(path, "/forge-dev.yaml")
+	})).RunAndReturn(func(path string) ([]byte, error) {
+		if body, ok := h.disk[path]; ok {
+			return []byte(body), nil
+		}
+
+		return nil, fs.ErrNotExist
+	}).Maybe()
 
 	h.fs.EXPECT().ReadFile(mock.MatchedBy(func(path string) bool {
 		return strings.HasSuffix(path, "/go.mod")
@@ -1248,6 +1259,33 @@ func TestSyncWritesTheFactoryEnginesAsTheOuterRegistryRing(t *testing.T) {
 		h.wrote["/w/.forge/engines.yaml"])
 }
 
+func TestSyncWritesTheEnginesOfEveryMemberAlsoWhenItSyncsOnlyOne(t *testing.T) {
+	t.Parallel()
+
+	for _, only := range []string{"", "member-a"} {
+		h := newHarness(t)
+		h.envrcExists(t, true)
+		h.repos.EXPECT().Identity(mock.Anything).Return(map[string]string{}, nil).Maybe()
+		h.recordWrites()
+
+		h.disk["/w/member-b/forge.yaml"] = "factory:\n  module: github.com/owner/b\nbuild:\n  - name: probe\n    src: ./cmd/probe\n    engine: forge://go-build\n"
+		h.disk["/w/member-b/cmd/probe/forge-dev.yaml"] = "kind: builder\n"
+
+		f := config.Factory{Repos: []config.Repo{{Name: "member-a"}, {Name: "member-b"}}}
+
+		report, err := h.c.Sync(t.Context(), f, "/w", only)
+		require.NoError(t, err)
+
+		assert.Contains(t, report.Written, ".forge/engines.yaml")
+		assert.True(t, strings.HasSuffix(h.wrote["/w/.forge/engines.yaml"], "engines:\n"+
+			"members:\n"+
+			"  - name: probe\n"+
+			"    address: github.com/owner/b/cmd/probe\n"+
+			"    kind: builder\n"+
+			"    directory: member-b/cmd/probe\n"), h.wrote["/w/.forge/engines.yaml"])
+	}
+}
+
 const versionedFactory = `version: "1"
 name: golden
 repos:
@@ -1355,7 +1393,7 @@ func TestSyncLeavesAConvergedEngineRegistryAlone(t *testing.T) {
 		Engines: []config.Engine{{Alias: "go", Engine: "forge://github.com/owner/forge-factory/cmd/factory-lang-go"}},
 	}
 
-	h.registry = synccontroller.RenderEngines(f.Engines, nil)
+	h.registry = synccontroller.RenderEngines(f.Engines, nil, nil)
 
 	report, err := h.c.Sync(context.Background(), f, "/w", "")
 	require.NoError(t, err)
@@ -1934,7 +1972,7 @@ func TestAFailedGeneratedRecordFailsTheLock(t *testing.T) {
 	repos.EXPECT().Identity(mock.Anything).Return(map[string]string{}, nil).Once()
 	answersOnce(t, caller, map[string]any{"language": "go"})
 	answersOnce(t, caller, map[string]any{"files": []any{}})
-	fs.EXPECT().ReadFile(mock.Anything).Return(nil, errors.New("absent")).Maybe()
+	fs.EXPECT().ReadFile(mock.Anything).Return(nil, os.ErrNotExist).Maybe()
 	fs.EXPECT().Exists(mock.Anything).Return(false, nil).Maybe()
 	fs.EXPECT().WriteFile(mock.Anything, mock.Anything).Return(assert.AnError).Once()
 
@@ -1955,7 +1993,7 @@ func TestAFailedGeneratedRecordFailsTheSync(t *testing.T) {
 	repos.EXPECT().Identity(mock.Anything).Return(map[string]string{}, nil).Once()
 	answersOnce(t, caller, map[string]any{"language": "go"})
 	answersOnce(t, caller, map[string]any{"files": []any{}})
-	fs.EXPECT().ReadFile(mock.Anything).Return(nil, errors.New("absent")).Maybe()
+	fs.EXPECT().ReadFile(mock.Anything).Return(nil, os.ErrNotExist).Maybe()
 	fs.EXPECT().Exists("/w/golden-go/.git").Return(true, nil).Once()
 	fs.EXPECT().Exists(mock.Anything).Return(false, nil).Maybe()
 	fs.EXPECT().WriteFile(mock.MatchedBy(func(path string) bool {

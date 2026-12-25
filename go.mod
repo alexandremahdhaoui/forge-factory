@@ -5,7 +5,7 @@ module github.com/alexandremahdhaoui/forge-factory
 go 1.26.5
 
 require (
-	github.com/alexandremahdhaoui/forge v0.58.1-0.20261225111646-736271613b35
+	github.com/alexandremahdhaoui/forge v0.58.2-0.20261225120421-ca11ab040ce9
 	github.com/alexandremahdhaoui/forge-register-spec v0.49.0
 	github.com/alexandremahdhaoui/forge-revision-spec v0.49.0
 	github.com/modelcontextprotocol/go-sdk v1.7.0
@@ -26,6 +26,5 @@ require (
 	golang.org/x/sync v0.22.0 // indirect
 	golang.org/x/sys v0.47.0 // indirect
 	golang.org/x/time v0.15.0 // indirect
-	golang.org/x/tools v0.49.0 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )

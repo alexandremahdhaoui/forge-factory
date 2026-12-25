@@ -44,7 +44,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/execadapter"
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/fsadapter"
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/lockadapter"
-	"github.com/alexandremahdhaoui/forge-factory/internal/types/disttypes"
+	"github.com/alexandremahdhaoui/forge/pkg/registrytypes"
 )
 
 // Fetcher answers a distribution file's bytes by name. distadapter
@@ -133,12 +133,15 @@ func (c *Controller) Apply(req Request) (Report, error) {
 
 	viewBin := filepath.Join(store, "rev", index.Revision, platformDir(platform), "bin")
 
-	for _, tool := range index.Tools {
-		entry, ok := tool.Platforms[platform]
-		if !ok {
-			return Report{}, fmt.Errorf(
-				"tool %s carries no binary for %s: the distribution is incomplete for this machine", tool.Name, platform)
-		}
+	provided := index
+	provided.Tools = toolsFor(index, platform)
+
+	if len(provided.Tools) == 0 {
+		return Report{}, fmt.Errorf("the distribution %s carries no binary for %s", index.Revision, platform)
+	}
+
+	for _, tool := range provided.Tools {
+		entry := tool.Platforms[platform]
 
 		hexDigest, err := parseDigest(tool.Name, entry.Digest)
 		if err != nil {
@@ -175,7 +178,7 @@ func (c *Controller) Apply(req Request) (Report, error) {
 	}
 
 	if req.Root != "" {
-		binDir, err := c.linkWorkspace(req, index, viewBin)
+		binDir, err := c.linkWorkspace(req, provided, viewBin)
 		if err != nil {
 			return Report{}, err
 		}
@@ -186,33 +189,45 @@ func (c *Controller) Apply(req Request) (Report, error) {
 	return report, nil
 }
 
-func (c *Controller) readIndex(source Fetcher) (disttypes.Index, error) {
+func toolsFor(index registrytypes.Index, platform string) []registrytypes.Tool {
+	var tools []registrytypes.Tool
+
+	for _, tool := range index.Tools {
+		if _, released := tool.Platforms[platform]; released {
+			tools = append(tools, tool)
+		}
+	}
+
+	return tools
+}
+
+func (c *Controller) readIndex(source Fetcher) (registrytypes.Index, error) {
 	if source == nil {
-		return disttypes.Index{}, fmt.Errorf("no distribution source given")
+		return registrytypes.Index{}, fmt.Errorf("no distribution source given")
 	}
 
 	raw, err := source.Fetch("index.json")
 	if err != nil {
-		return disttypes.Index{}, fmt.Errorf("fetching the distribution index: %w", err)
+		return registrytypes.Index{}, fmt.Errorf("fetching the distribution index: %w", err)
 	}
 
-	var index disttypes.Index
+	var index registrytypes.Index
 	if err := json.Unmarshal(raw, &index); err != nil {
-		return disttypes.Index{}, fmt.Errorf("parsing the distribution index: %w", err)
+		return registrytypes.Index{}, fmt.Errorf("parsing the distribution index: %w", err)
 	}
 
 	if index.Revision == "" {
-		return disttypes.Index{}, fmt.Errorf("the distribution index names no revision")
+		return registrytypes.Index{}, fmt.Errorf("the distribution index names no revision")
 	}
 
 	if strings.HasSuffix(index.Revision, "-dirty") {
-		return disttypes.Index{}, fmt.Errorf(
+		return registrytypes.Index{}, fmt.Errorf(
 			"the distribution index names dirty revision %s; a distribution is built from clean, minted revisions only",
 			index.Revision)
 	}
 
 	if len(index.Tools) == 0 {
-		return disttypes.Index{}, fmt.Errorf("the distribution index names no tools")
+		return registrytypes.Index{}, fmt.Errorf("the distribution index names no tools")
 	}
 
 	return index, nil
@@ -223,7 +238,7 @@ func (c *Controller) readIndex(source Fetcher) (disttypes.Index, error) {
 // before anything lands, so a tampered or corrupted asset fails the apply
 // with nothing written.
 func (c *Controller) installBlob(
-	store string, source Fetcher, blob, name string, entry disttypes.Platform, hexDigest string,
+	store string, source Fetcher, blob, name string, entry registrytypes.Platform, hexDigest string,
 ) error {
 	if entry.Asset == "" {
 		return fmt.Errorf("tool %s names no asset to fetch", name)
@@ -257,7 +272,7 @@ func (c *Controller) installBlob(
 // .forge/bin - a real directory, so provisioned toolchain binaries can sit
 // beside the distribution - and records what it pinned, so status and a
 // later doctor can say which revision this workspace runs.
-func (c *Controller) linkWorkspace(req Request, index disttypes.Index, viewBin string) (string, error) {
+func (c *Controller) linkWorkspace(req Request, index registrytypes.Index, viewBin string) (string, error) {
 	root, err := filepath.Abs(req.Root)
 	if err != nil {
 		return "", fmt.Errorf("resolving the workspace root: %w", err)
