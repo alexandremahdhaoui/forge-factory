@@ -37,40 +37,22 @@ var (
 	addressesInText = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://[^\s"'<>]+`)
 )
 
+type Remote string
+
+func (r Remote) String() string {
+	return WithoutLogin(string(r))
+}
+
 type Printer struct {
-	To    io.Writer
-	Typed []string
+	To io.Writer
 }
 
 func (p Printer) Write(message []byte) (int, error) {
-	text := TextWithoutLogin(string(message), "")
-	for _, typed := range p.Typed {
-		text = TextWithoutLogin(text, typed)
-	}
-
-	if _, err := io.WriteString(p.To, text); err != nil {
+	if _, err := io.WriteString(p.To, addressesInText.ReplaceAllStringFunc(string(message), WithoutLogin)); err != nil {
 		return 0, fmt.Errorf("printing a message: %w", err)
 	}
 
 	return len(message), nil
-}
-
-func TypedIn(arguments []string) []string {
-	var typed []string
-
-	for _, argument := range arguments {
-		if argument == "--" {
-			break
-		}
-
-		if _, value, hasValue := strings.Cut(argument, "="); hasValue && strings.HasPrefix(argument, "-") {
-			argument = value
-		}
-
-		typed = append(typed, argument)
-	}
-
-	return typed
 }
 
 func WithoutLogin(address string) string {

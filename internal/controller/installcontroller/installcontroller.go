@@ -36,6 +36,7 @@ import (
 	"strings"
 
 	"github.com/alexandremahdhaoui/forge-factory/internal/types/runtimetypes"
+	"github.com/alexandremahdhaoui/forge-factory/internal/util/address"
 )
 
 // ErrEscape means an archive entry or a pick would write outside the
@@ -66,7 +67,7 @@ func (c *Controller) Install(archives []Fetched, prefix string) ([]string, error
 	for _, a := range archives {
 		laid, err := c.one(a, cleanPrefix)
 		if err != nil {
-			return nil, fmt.Errorf("installing %s: %w", path.Base(a.Artifact.URL), err)
+			return nil, fmt.Errorf("installing %s: %w", path.Base(address.WithoutLogin(a.Artifact.URL)), err)
 		}
 
 		installed = append(installed, laid...)

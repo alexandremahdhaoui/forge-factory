@@ -292,10 +292,10 @@ func TestAnUnknownUnpackKindIsRefused(t *testing.T) {
 	t.Parallel()
 
 	_, err := installcontroller.New().Install([]installcontroller.Fetched{{
-		Artifact: runtimetypes.Artifact{URL: "https://x/a.xz", Unpack: "tar-xz"},
+		Artifact: runtimetypes.Artifact{URL: "https://x/a.xz?token=S3CR.T", Unpack: "tar-xz"},
 		Path:     "irrelevant",
 	}}, t.TempDir())
-	require.ErrorContains(t, err, `unpack kind "tar-xz"`)
+	require.ErrorContains(t, err, `installing a.xz: unpack kind "tar-xz"`)
 }
 
 func TestAnUnexpectedEntryTypeIsRefused(t *testing.T) {

@@ -1068,7 +1068,7 @@ func TestRunSplitsFlagsTargetAndProgramArgs(t *testing.T) {
 		[]string{"run", "--factory", "git@x:f.git@v1", "--quiet", "my-tool", "--", "-v", "serve"}))
 	assert.Equal(t, "my-tool", got.Target)
 	assert.Equal(t, []string{"-v", "serve"}, got.Args)
-	assert.Equal(t, "git@x:f.git@v1", got.Factory)
+	assert.Equal(t, "git@x:f.git@v1", string(got.Factory))
 	assert.True(t, got.Quiet)
 	assert.NotEmpty(t, got.WorkDir)
 }

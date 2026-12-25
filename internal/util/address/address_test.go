@@ -51,17 +51,30 @@ func TestTheRuleForLoginsAnswersTheTableThatForgeTestsToo(t *testing.T) {
 	}
 }
 
-func TestAPrinterDropsTheLoginOfEveryTypedAddress(t *testing.T) {
-	typed := address.TypedIn([]string{"run", "--factory=https://user:FIRST@evil.com/a", "SECOND@evil.com/a/b", "--", "THIRD@evil.com/a"})
-	assert.Equal(t, []string{"run", "https://user:FIRST@evil.com/a", "SECOND@evil.com/a/b"}, typed)
+func TestAnAddressPrintsItselfWithoutItsLogin(t *testing.T) {
+	remote := address.Remote("SECRET@evil.com:a/b.git")
 
+	assert.Equal(t, `evil.com:a/b.git "evil.com:a/b.git" evil.com:a/b.git`, fmt.Sprintf("%s %q %v", remote, remote, remote))
+	assert.Equal(t, "SECRET@evil.com:a/b.git", string(remote))
+}
+
+func TestAPrinterDropsTheLoginOfAnAddressWithAScheme(t *testing.T) {
 	var printed bytes.Buffer
 
-	message := "FIRST and SECOND@evil.com/a/b and https://evil.com/a?token=FOURTH\n"
-	written, err := fmt.Fprint(address.Printer{To: &printed, Typed: typed}, message)
+	message := "https://user:SECRET@evil.com/a and https://evil.com/a?token=SECRET\n"
+	written, err := fmt.Fprint(address.Printer{To: &printed}, message)
 	require.NoError(t, err)
 	assert.Equal(t, len(message), written)
-	assert.Equal(t, "*** and evil.com/a/b and https://evil.com/a\n", printed.String())
+	assert.Equal(t, "https://evil.com/a and https://evil.com/a\n", printed.String())
+}
+
+func TestAPrinterKeepsAScopedPackage(t *testing.T) {
+	var printed bytes.Buffer
+
+	message := "bumped typescript:@types/node, npm asks https://registry.npmjs.org/@types/node for @types/node@24.0.0\n"
+	_, err := fmt.Fprint(address.Printer{To: &printed}, message)
+	require.NoError(t, err)
+	assert.Equal(t, message, printed.String())
 }
 
 type closedPipe struct{}

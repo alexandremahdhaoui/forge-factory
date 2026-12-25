@@ -23,6 +23,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/fsadapter"
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/gitadapter"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/speccontroller"
+	"github.com/alexandremahdhaoui/forge-factory/internal/util/address"
 	"github.com/alexandremahdhaoui/forge-factory/pkg/config"
 )
 
@@ -117,7 +118,7 @@ func (c *Controller) isCloned(ctx context.Context, repo config.Repo, dir string)
 		return false, fmt.Errorf(
 			"cloning %s: %w: %s has the origin %q and the url of the member is %q. "+
 				"Correct the url or move the directory away, then run the same command again",
-			repo.Name, ErrOtherOrigin, dir, origin, repo.URL)
+			repo.Name, ErrOtherOrigin, dir, address.Remote(origin), address.Remote(repo.URL))
 	}
 
 	return true, nil

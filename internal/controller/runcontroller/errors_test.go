@@ -661,7 +661,7 @@ func TestCheckoutContextErrorShapes(t *testing.T) {
 func TestMaterialiseAndExecErrorShapes(t *testing.T) {
 	ctx := context.Background()
 	target := runnable{Name: "tool", Src: "./cmd/tool"}
-	factoryURL := "git@example.com:org/factory.git"
+	const factoryURL = "git@example.com:org/factory.git"
 
 	factoryFlow := func(r *rig, yaml string) {
 		r.git.EXPECT().Clone(mock.Anything, factoryURL, mock.Anything).Return(nil)
@@ -678,7 +678,7 @@ func TestMaterialiseAndExecErrorShapes(t *testing.T) {
 		require.NoError(t, os.MkdirAll(filepath.Join(cache, "git"), 0o750))
 		require.NoError(t, os.WriteFile(filepath.Join(cache, "run"), []byte(""), 0o600))
 
-		_, err := r.c.materialiseAndExec(ctx, Request{Quiet: true, CacheDir: cache}, "/ws/tool", target, factoryURL, "", "")
+		_, err := r.c.materialiseAndExec(ctx, Request{Quiet: true, CacheDir: cache}, "/ws/tool", target, factoryURL, "")
 		require.ErrorContains(t, err, "preparing the lock")
 	})
 
@@ -691,7 +691,7 @@ func TestMaterialiseAndExecErrorShapes(t *testing.T) {
 		root := filepath.Join(cache, "run", "local--ws-tool+"+sanitize(factoryURL)+"@"+shortSha(shaA))
 		r.fs.writeErr[filepath.Join(root, "forge-factory.yaml")] = errors.New("read only")
 
-		_, err := r.c.materialiseAndExec(ctx, Request{Quiet: true, CacheDir: cache}, "/ws/tool", target, factoryURL, "", "")
+		_, err := r.c.materialiseAndExec(ctx, Request{Quiet: true, CacheDir: cache}, "/ws/tool", target, factoryURL, "")
 		require.ErrorContains(t, err, "placing the factory file")
 	})
 
@@ -705,7 +705,7 @@ func TestMaterialiseAndExecErrorShapes(t *testing.T) {
 		require.NoError(t, os.MkdirAll(root, 0o750))
 		require.NoError(t, os.WriteFile(filepath.Join(root, "tool"), []byte(""), 0o600))
 
-		_, err := r.c.materialiseAndExec(ctx, Request{Quiet: true, CacheDir: cache}, "/ws/tool", target, factoryURL, "", "")
+		_, err := r.c.materialiseAndExec(ctx, Request{Quiet: true, CacheDir: cache}, "/ws/tool", target, factoryURL, "")
 		require.ErrorContains(t, err, "linking the checkout into the context")
 	})
 
@@ -716,7 +716,7 @@ func TestMaterialiseAndExecErrorShapes(t *testing.T) {
 		r.git.EXPECT().Clone(mock.Anything, "git@example.com:org/register.git", mock.Anything).
 			Return(errors.New("register unreachable"))
 
-		_, err := r.c.materialiseAndExec(ctx, Request{Quiet: true, CacheDir: t.TempDir()}, "/ws/tool", target, factoryURL, "", "")
+		_, err := r.c.materialiseAndExec(ctx, Request{Quiet: true, CacheDir: t.TempDir()}, "/ws/tool", target, factoryURL, "")
 		require.ErrorContains(t, err, "register unreachable")
 	})
 
@@ -728,7 +728,7 @@ func TestMaterialiseAndExecErrorShapes(t *testing.T) {
 		r.git.EXPECT().ResolveRev(mock.Anything, mock.Anything, "v3").
 			Return("", errors.New("unknown revision"))
 
-		_, err := r.c.materialiseAndExec(ctx, Request{Quiet: true, CacheDir: t.TempDir()}, "/ws/tool", target, factoryURL, "", "")
+		_, err := r.c.materialiseAndExec(ctx, Request{Quiet: true, CacheDir: t.TempDir()}, "/ws/tool", target, factoryURL, "")
 		require.ErrorContains(t, err, "resolving the register at v3")
 	})
 
@@ -740,7 +740,7 @@ func TestMaterialiseAndExecErrorShapes(t *testing.T) {
 		r.git.EXPECT().WorktreeAdd(mock.Anything, mock.Anything, shaA, mock.Anything).
 			Return(errors.New("worktree refused"))
 
-		_, err := r.c.materialiseAndExec(ctx, Request{Quiet: true, CacheDir: t.TempDir()}, "/ws/tool", target, factoryURL, "", "")
+		_, err := r.c.materialiseAndExec(ctx, Request{Quiet: true, CacheDir: t.TempDir()}, "/ws/tool", target, factoryURL, "")
 		require.ErrorContains(t, err, "worktree refused")
 	})
 
@@ -757,7 +757,7 @@ func TestMaterialiseAndExecErrorShapes(t *testing.T) {
 		r.fs.files[filepath.Join(root, "forge-factory.yaml")] = claimingFactoryYaml
 		r.fs.dirs[filepath.Join(root, "tool")] = true
 
-		_, err := r.c.materialiseAndExec(ctx, Request{Quiet: true, CacheDir: cache}, "/ws/tool", target, factoryURL, "", "")
+		_, err := r.c.materialiseAndExec(ctx, Request{Quiet: true, CacheDir: cache}, "/ws/tool", target, factoryURL, "")
 		require.ErrorContains(t, err, "manifest write refused")
 	})
 
@@ -774,14 +774,14 @@ func TestMaterialiseAndExecErrorShapes(t *testing.T) {
 		r.fs.dirs[filepath.Join(root, "tool")] = true
 		r.fs.files["/ws/tool/cmd/tool/zz_generated.runnable.yaml"] = "{["
 
-		_, err := r.c.materialiseAndExec(ctx, Request{Quiet: true, CacheDir: cache}, "/ws/tool", target, factoryURL, "", "")
+		_, err := r.c.materialiseAndExec(ctx, Request{Quiet: true, CacheDir: cache}, "/ws/tool", target, factoryURL, "")
 		require.ErrorContains(t, err, "reading /ws/tool/cmd/tool/zz_generated.runnable.yaml")
 	})
 }
 
 func TestBootstrapErrorShapes(t *testing.T) {
 	ctx := context.Background()
-	factoryURL := "git@example.com:org/factory.git"
+	const factoryURL = "git@example.com:org/factory.git"
 
 	factoryFlow := func(r *rig) {
 		r.git.EXPECT().Clone(mock.Anything, factoryURL, mock.Anything).Return(nil)
@@ -840,7 +840,7 @@ func TestBootstrapErrorShapes(t *testing.T) {
 
 func TestBootstrapProtectsThePlacedWorkspaceFiles(t *testing.T) {
 	ctx := context.Background()
-	factoryURL := "git@example.com:org/factory.git"
+	const factoryURL = "git@example.com:org/factory.git"
 
 	const handEditedYaml = "version: v1\nname: fixture\nrepos: []\n"
 

@@ -27,6 +27,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/engineadapter"
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/fsadapter"
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/lockadapter"
+	"github.com/alexandremahdhaoui/forge-factory/internal/util/address"
 	"github.com/alexandremahdhaoui/forge-factory/pkg/config"
 )
 
@@ -390,7 +391,7 @@ func (c *Controller) materialize(
 
 		in := fetchInput{Artifact: artifact, Dest: dest, Spec: fetchSpec}
 		if err := c.caller.Call(ctx, fetchURI, ToolFetch, in, &fetched); err != nil {
-			return fmt.Errorf("fetching %s for %s: %w", artifact.URL, name, err)
+			return fmt.Errorf("fetching %s for %s: %w", address.Remote(artifact.URL), name, err)
 		}
 
 		archives = append(archives, fetchedArchiveWire{Artifact: artifact, Path: fetched.Path})

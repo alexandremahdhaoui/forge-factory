@@ -17,6 +17,9 @@
 package e2e_test
 
 import (
+	"errors"
+	"fmt"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -38,7 +41,7 @@ func TestNoCommandShowsTheLoginOfAnAddress(t *testing.T) {
 	t.Setenv("GIT_TERMINAL_PROMPT", "0")
 	t.Setenv("GIT_SSH_COMMAND", "sh -c 'echo cannot reach \"$@\" >&2; exit 1' ssh")
 
-	for _, login := range []string{
+	for number, login := range []string{
 		"http://user:S3CR.T@" + host + "/a/b.git",
 		"http://S3CR.T@" + host + "/a/b.git",
 		"http://" + host + "/a/b.git?token=S3CR.T",
@@ -53,7 +56,7 @@ func TestNoCommandShowsTheLoginOfAnAddress(t *testing.T) {
 			"add":          {"add", "sample-two", login},
 			"tooling":      {"tooling", login},
 		} {
-			t.Run(name+" "+login, func(t *testing.T) {
+			t.Run(fmt.Sprintf("%s with address %d", name, number), func(t *testing.T) {
 				ws := newAddWorkspace(t)
 				write(t, filepath.Join(ws.root, "forge.yaml"), "name: small\nrun:\n  - name: tool\n    src: ./cmd/tool\n")
 
@@ -68,7 +71,7 @@ func TestNoCommandShowsTheLoginOfAnAddress(t *testing.T) {
 			})
 		}
 
-		t.Run("clone "+login, func(t *testing.T) {
+		t.Run(fmt.Sprintf("clone with address %d", number), func(t *testing.T) {
 			ws := newAddWorkspace(t)
 			ws.declare(t, "sample-two", login)
 
@@ -81,10 +84,11 @@ func TestNoCommandShowsTheLoginOfAnAddress(t *testing.T) {
 }
 
 func TestForgeTestsTheSameTableOfAddresses(t *testing.T) {
-	theirs := filepath.Join(repoRoot(), "..", "forge", "internal", "allowlist", "testdata", "addresses.yaml")
-	if _, err := os.Stat(theirs); err != nil {
-		t.Skipf("no forge with a table of addresses stands beside this repository: %v", err)
+	forge := filepath.Join(repoRoot(), "..", "forge")
+	if _, err := os.Stat(forge); errors.Is(err, fs.ErrNotExist) {
+		t.Skip("no forge stands beside this repository")
 	}
 
+	theirs := filepath.Join(forge, "internal", "allowlist", "testdata", "addresses.yaml")
 	assert.Equal(t, read(t, theirs), read(t, filepath.Join(repoRoot(), "internal", "util", "address", "testdata", "addresses.yaml")))
 }

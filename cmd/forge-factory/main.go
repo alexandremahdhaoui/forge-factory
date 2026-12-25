@@ -52,7 +52,7 @@ func main() {
 			os.Exit(2)
 		}
 
-		_, _ = fmt.Fprintf(address.Printer{To: os.Stderr, Typed: address.TypedIn(os.Args[1:])}, "forge-factory: %v\n", err)
+		_, _ = fmt.Fprintf(address.Printer{To: os.Stderr}, "forge-factory: %v\n", err)
 		os.Exit(1)
 	}
 }
@@ -61,8 +61,6 @@ func run(ctx context.Context, args []string) error {
 	if wd, err := os.Getwd(); err == nil {
 		ensureWorkspaceBin(wd)
 	}
-
-	typed := address.TypedIn(args)
 
 	fs := fsadapter.New()
 	git := gitadapter.New(execadapter.New())
@@ -76,7 +74,7 @@ func run(ctx context.Context, args []string) error {
 	copies := copiescontroller.New(fs)
 
 	driver := clidriver.New(
-		address.Printer{To: os.Stdout, Typed: typed},
+		address.Printer{To: os.Stdout},
 		fs,
 		clone,
 		addcontroller.New(clone, copies),
@@ -84,7 +82,7 @@ func run(ctx context.Context, args []string) error {
 		sync,
 		revisioncontroller.New(caller, fs, git),
 		statuscontroller.New(fs, git),
-		runcontroller.New(fs, git, execadapter.New(), sync, lockadapter.New(), address.Printer{To: os.Stderr, Typed: typed}),
+		runcontroller.New(fs, git, execadapter.New(), sync, lockadapter.New(), address.Printer{To: os.Stderr}),
 		toolingcontroller.New(fs, execadapter.New(), lockadapter.New()),
 		runtimecontroller.New(caller, fs, lockadapter.New()),
 		os.Exit,

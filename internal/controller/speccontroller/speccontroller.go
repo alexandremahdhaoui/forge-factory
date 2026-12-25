@@ -22,6 +22,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/alexandremahdhaoui/forge-factory/internal/util/address"
 	"github.com/alexandremahdhaoui/forge-factory/pkg/config"
 )
 
@@ -221,7 +222,7 @@ func Add(raw []byte, repo config.Repo) ([]byte, Edit, error) {
 		}
 
 		if SameRepository(r.URL, repo.URL) {
-			return nil, Edit{}, fmt.Errorf("adding %q: %w: %s is the url of %q", repo.Name, ErrURLExists, r.URL, r.Name)
+			return nil, Edit{}, fmt.Errorf("adding %q: %w: %s is the url of %q", repo.Name, ErrURLExists, address.Remote(r.URL), r.Name)
 		}
 	}
 
@@ -232,17 +233,8 @@ func Add(raw []byte, repo config.Repo) ([]byte, Edit, error) {
 		return nil, Edit{}, fmt.Errorf("adding %q: %w", repo.Name, ErrNoRepos)
 	}
 
-	block := []string{
-		fmt.Sprintf("  - name: %s", repo.Name),
-		fmt.Sprintf("    url: %s", quote(repo.URL)),
-	}
-
-	if len(repo.Languages) > 0 {
-		block = append(block, fmt.Sprintf("    languages: [%s]", strings.Join(repo.Languages, ", ")))
-	}
-
 	merged := append([]string{}, lines[:at+1]...)
-	merged = append(merged, block...)
+	merged = append(merged, linesOf(repo, repo.URL)...)
 	merged = append(merged, lines[at+1:]...)
 
 	out := []byte(strings.Join(merged, "\n"))
@@ -251,7 +243,19 @@ func Add(raw []byte, repo config.Repo) ([]byte, Edit, error) {
 		return nil, Edit{}, fmt.Errorf("adding %q: %w", repo.Name, err)
 	}
 
-	return out, Edit{Line: at + 2, Now: strings.Join(block, "\n")}, nil
+	shown := linesOf(repo, address.WithoutLogin(repo.URL))
+
+	return out, Edit{Line: at + 2, Now: strings.Join(shown, "\n")}, nil
+}
+
+func linesOf(repo config.Repo, url string) []string {
+	lines := []string{"  - name: " + repo.Name, "    url: " + quote(url)}
+
+	if len(repo.Languages) > 0 {
+		lines = append(lines, fmt.Sprintf("    languages: [%s]", strings.Join(repo.Languages, ", ")))
+	}
+
+	return lines
 }
 
 func SameRepository(a, b string) bool {

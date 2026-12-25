@@ -57,7 +57,7 @@ type Request struct {
 	Target   string
 	Name     string
 	Args     []string
-	Factory  string
+	Factory  address.Remote
 	Force    bool
 	Quiet    bool
 	WorkDir  string
@@ -89,10 +89,10 @@ func New(
 type runnableFile struct {
 	Name string `json:"name"`
 	Run  []struct {
-		Name            string `json:"name"`
-		Src             string `json:"src"`
-		Factory         string `json:"factory"`
-		FactoryRevision string `json:"factoryRevision"`
+		Name            string         `json:"name"`
+		Src             string         `json:"src"`
+		Factory         address.Remote `json:"factory"`
+		FactoryRevision string         `json:"factoryRevision"`
 	} `json:"run"`
 	Build []struct {
 		Name string `json:"name"`
@@ -104,7 +104,7 @@ type runnableFile struct {
 type runnable struct {
 	Name            string
 	Src             string
-	Factory         string
+	Factory         address.Remote
 	FactoryRevision string
 }
 
@@ -190,7 +190,7 @@ func (c *Controller) runLocal(ctx context.Context, req Request) (int, error) {
 
 		url, rev := splitRev(req.Factory)
 
-		return c.materialiseAndExec(ctx, req, repoRoot, target, url, rev, "")
+		return c.materialiseAndExec(ctx, req, repoRoot, target, url, rev)
 	}
 
 	wsRoot, member := c.enclosingWorkspaceClaims(repoRoot)
@@ -214,7 +214,7 @@ func (c *Controller) runLocal(ctx context.Context, req Request) (int, error) {
 
 	c.say(req.Quiet, "rule 3: resolving through the runnable's factory %s", target.Factory)
 
-	return c.materialiseAndExec(ctx, req, repoRoot, target, target.Factory, target.FactoryRevision, "")
+	return c.materialiseAndExec(ctx, req, repoRoot, target, target.Factory, target.FactoryRevision)
 }
 
 func (c *Controller) enclosingWorkspaceClaims(repoRoot string) (string, bool) {
@@ -281,7 +281,7 @@ func (c *Controller) runRemote(ctx context.Context, req Request) (int, error) {
 
 	c.say(req.Quiet, "clone: %s", module)
 
-	repoClone, err := c.cloneOrFetch(ctx, req.CacheDir, moduleToURL(module))
+	repoClone, err := c.cloneOrFetch(ctx, req.CacheDir, address.Remote(moduleToURL(string(module))))
 	if err != nil {
 		return 0, err
 	}
@@ -329,9 +329,11 @@ func (c *Controller) runRemote(ctx context.Context, req Request) (int, error) {
 func (c *Controller) materialiseRemote(
 	ctx context.Context,
 	req Request,
-	module, repoClone, repoSha string,
+	module address.Remote,
+	repoClone, repoSha string,
 	target runnable,
-	factoryURL, factoryRev string,
+	factoryURL address.Remote,
+	factoryRev string,
 ) (int, error) {
 	factory, factorySha, err := c.factoryAt(ctx, req.CacheDir, factoryURL, factoryRev)
 	if err != nil {
@@ -352,7 +354,7 @@ func (c *Controller) materialiseRemote(
 		return 0, fmt.Errorf("the factory at %s names no register, so nothing resolves a version", factoryURL)
 	}
 
-	registerClone, err := c.cloneOrFetch(ctx, req.CacheDir, registerURL)
+	registerClone, err := c.cloneOrFetch(ctx, req.CacheDir, address.Remote(registerURL))
 	if err != nil {
 		return 0, err
 	}
@@ -393,8 +395,7 @@ func (c *Controller) materialiseRemote(
 
 	}
 
-	root := filepath.Join(req.CacheDir, "run",
-		fittingName(sanitize(module)+"@"+shortSha(repoSha)+"+"+sanitize(factoryURL)+"@"+shortSha(factorySha)))
+	root := filepath.Join(req.CacheDir, "run", nameOfRemoteContext(string(module), repoSha, string(factoryURL), factorySha))
 	repoDir := filepath.Join(root, member.Name)
 
 	if code, err := func() (int, error) {
@@ -459,7 +460,7 @@ func (c *Controller) materialiseRemote(
 	return code, err
 }
 
-func staleTupleHint(err error, module, pinnedVersion string) error {
+func staleTupleHint(err error, module address.Remote, pinnedVersion string) error {
 	if err == nil || pinnedVersion == "" {
 		return err
 	}
@@ -472,10 +473,10 @@ func staleTupleHint(err error, module, pinnedVersion string) error {
 type warmTuple struct {
 	RepoDir string `json:"repoDir"`
 	Target  struct {
-		Name            string `json:"name"`
-		Src             string `json:"src"`
-		Factory         string `json:"factory"`
-		FactoryRevision string `json:"factoryRevision"`
+		Name            string         `json:"name"`
+		Src             string         `json:"src"`
+		Factory         address.Remote `json:"factory"`
+		FactoryRevision string         `json:"factoryRevision"`
 	} `json:"target"`
 }
 
@@ -495,9 +496,9 @@ func warmTupleKey(req Request) string {
 		name = req.Name
 	}
 
-	return fittingName(sanitize(module) + "@" + shortSha(rev) +
-		"+" + sanitize(name) +
-		"+" + sanitize(factoryURL) + "@" + shortSha(factoryRev))
+	return fittingName(sanitize(string(module))+"@"+shortSha(rev)+
+		"+"+sanitize(name)+
+		"+"+sanitize(string(factoryURL))+"@"+shortSha(factoryRev), string(module), name, string(factoryURL))
 }
 
 func isFullSha(s string) bool {
@@ -551,10 +552,10 @@ func (c *Controller) writeWarmTuple(cacheDir, key, repoDir string, target runnab
 	var mark warmTuple
 	mark.RepoDir = repoDir
 	mark.Target = struct {
-		Name            string `json:"name"`
-		Src             string `json:"src"`
-		Factory         string `json:"factory"`
-		FactoryRevision string `json:"factoryRevision"`
+		Name            string         `json:"name"`
+		Src             string         `json:"src"`
+		Factory         address.Remote `json:"factory"`
+		FactoryRevision string         `json:"factoryRevision"`
 	}(target)
 
 	raw, err := json.Marshal(mark)
@@ -619,7 +620,8 @@ func (c *Controller) materialiseAndExec(
 	req Request,
 	repoRoot string,
 	target runnable,
-	factoryURL, factoryRev, _ string,
+	factoryURL address.Remote,
+	factoryRev string,
 ) (int, error) {
 	factory, factorySha, err := c.factoryAt(ctx, req.CacheDir, factoryURL, factoryRev)
 	if err != nil {
@@ -638,8 +640,7 @@ func (c *Controller) materialiseAndExec(
 		registerURL = factory.Register.URL
 	}
 
-	root := filepath.Join(req.CacheDir, "run",
-		fittingName("local-"+sanitize(repoRoot)+"+"+sanitize(factoryURL)+"@"+shortSha(factorySha)))
+	root := filepath.Join(req.CacheDir, "run", nameOfLocalContext(repoRoot, string(factoryURL), factorySha))
 
 	release, err := c.lock.Lock(root)
 	if err != nil {
@@ -663,7 +664,7 @@ func (c *Controller) materialiseAndExec(
 	}
 
 	if registerURL != "" {
-		registerClone, err := c.cloneOrFetch(ctx, req.CacheDir, registerURL)
+		registerClone, err := c.cloneOrFetch(ctx, req.CacheDir, address.Remote(registerURL))
 		if err != nil {
 			return 0, err
 		}
@@ -820,7 +821,7 @@ func matchRunnable(raw []byte, target string) (runnable, error) {
 		list = strings.Join(declared, ", ")
 	}
 
-	return runnable{}, fmt.Errorf("%w %q; declared runnables: %s", ErrNoTarget, target, list)
+	return runnable{}, fmt.Errorf("%w %q; declared runnables: %s", ErrNoTarget, address.Remote(target), list)
 }
 
 type materialFactory struct {
@@ -828,7 +829,12 @@ type materialFactory struct {
 	raw []byte
 }
 
-func (c *Controller) factoryAt(ctx context.Context, cacheDir, url, rev string) (materialFactory, string, error) {
+func (c *Controller) factoryAt(
+	ctx context.Context,
+	cacheDir string,
+	url address.Remote,
+	rev string,
+) (materialFactory, string, error) {
 	clone, err := c.cloneOrFetch(ctx, cacheDir, url)
 	if err != nil {
 		return materialFactory{}, "", err
@@ -860,8 +866,8 @@ func (c *Controller) factoryAt(ctx context.Context, cacheDir, url, rev string) (
 	return materialFactory{Factory: f, raw: []byte(raw)}, sha, nil
 }
 
-func (c *Controller) cloneOrFetch(ctx context.Context, cacheDir, url string) (string, error) {
-	dir := mirrorOf(cacheDir, url)
+func (c *Controller) cloneOrFetch(ctx context.Context, cacheDir string, url address.Remote) (string, error) {
+	dir := mirrorOf(cacheDir, string(url))
 
 	release, err := c.lock.Lock(dir)
 	if err != nil {
@@ -881,15 +887,19 @@ func (c *Controller) cloneOrFetch(ctx context.Context, cacheDir, url string) (st
 		return "", fmt.Errorf("creating the clone cache: %w", err)
 	}
 
-	if err := c.git.Clone(ctx, url, dir); err != nil {
+	if err := c.git.Clone(ctx, string(url), dir); err != nil {
 		return "", err
 	}
 
 	return dir, nil
 }
 
-func (c *Controller) internalCurrent(ctx context.Context, registerClone, sha, module string) (string, string, error) {
-	rel := path.Join("index", "internal", module)
+func (c *Controller) internalCurrent(
+	ctx context.Context,
+	registerClone, sha string,
+	module address.Remote,
+) (string, string, error) {
+	rel := path.Join("index", "internal", string(module))
 
 	entries, err := c.git.LsTree(ctx, registerClone, sha, rel)
 	if err != nil {
@@ -953,7 +963,7 @@ func (c *Controller) provenancePins(ctx context.Context, req Request, factory co
 		return nil
 	}
 
-	clone, err := c.cloneOrFetch(ctx, req.CacheDir, member.URL)
+	clone, err := c.cloneOrFetch(ctx, req.CacheDir, address.Remote(member.URL))
 	if err != nil {
 		return nil
 	}
@@ -1015,8 +1025,8 @@ func (c *Controller) checkInputs(repoDir string, target runnable) error {
 	return nil
 }
 
-func memberFor(f config.Factory, module string) (config.Repo, bool) {
-	name := path.Base(module)
+func memberFor(f config.Factory, module address.Remote) (config.Repo, bool) {
+	name := path.Base(string(module))
 
 	return memberByName(f, name)
 }
@@ -1031,7 +1041,7 @@ func memberByName(f config.Factory, name string) (config.Repo, bool) {
 	return config.Repo{}, false
 }
 
-func splitTarget(target string) (module, sub, rev string) {
+func splitTarget(target string) (module address.Remote, sub, rev string) {
 	bare := target
 	if i := strings.LastIndex(bare, "@"); i > 0 && !strings.ContainsAny(bare[i+1:], "/:") {
 		rev = bare[i+1:]
@@ -1044,30 +1054,30 @@ func splitTarget(target string) (module, sub, rev string) {
 			if info, err := os.Stat(filepath.Join(dir, ".git")); err == nil && info.IsDir() {
 				sub = strings.TrimPrefix(strings.TrimPrefix(bare, dir), "/")
 
-				return dir, sub, rev
+				return address.Remote(dir), sub, rev
 			}
 
 			dir = filepath.Dir(dir)
 		}
 
-		return bare, "", rev
+		return address.Remote(bare), "", rev
 	}
 
 	parts := strings.Split(bare, "/")
 	if len(parts) <= 3 {
-		return bare, "", rev
+		return address.Remote(bare), "", rev
 	}
 
-	return strings.Join(parts[:3], "/"), strings.Join(parts[3:], "/"), rev
+	return address.Remote(strings.Join(parts[:3], "/")), strings.Join(parts[3:], "/"), rev
 }
 
-func splitRev(s string) (string, string) {
-	i := strings.LastIndex(s, "@")
+func splitRev(s address.Remote) (address.Remote, string) {
+	i := strings.LastIndex(string(s), "@")
 	if i < 0 {
 		return s, ""
 	}
 
-	tail := s[i+1:]
+	tail := string(s[i+1:])
 	if tail == "" || strings.ContainsAny(tail, "/:") {
 		return s, ""
 	}
@@ -1104,12 +1114,20 @@ const (
 	readablePart = 100
 )
 
-func fittingName(name string) string {
+func nameOfRemoteContext(module, sha, factoryURL, factorySha string) string {
+	return fittingName(sanitize(module)+"@"+shortSha(sha)+"+"+sanitize(factoryURL)+"@"+shortSha(factorySha), module, factoryURL)
+}
+
+func nameOfLocalContext(repoRoot, factoryURL, factorySha string) string {
+	return fittingName("local-"+sanitize(repoRoot)+"+"+sanitize(factoryURL)+"@"+shortSha(factorySha), repoRoot, factoryURL)
+}
+
+func fittingName(name string, originals ...string) string {
 	if len(name) <= longestName {
 		return name
 	}
 
-	return name[:readablePart] + "-" + digest(name)
+	return name[:readablePart] + "-" + digest(strings.Join(append([]string{name}, originals...), "\x00"))
 }
 
 func digest(text string) string {
@@ -1119,7 +1137,7 @@ func digest(text string) string {
 }
 
 func mirrorOf(cacheDir, url string) string {
-	return filepath.Join(cacheDir, "git", fittingName(sanitize(url)))
+	return filepath.Join(cacheDir, "git", fittingName(sanitize(url), url))
 }
 
 func shortSha(sha string) string {
@@ -1131,7 +1149,7 @@ func shortSha(sha string) string {
 }
 
 type BootstrapRequest struct {
-	Factory  string
+	Factory  address.Remote
 	Dir      string
 	CacheDir string
 	Quiet    bool
@@ -1165,7 +1183,7 @@ func (c *Controller) Bootstrap(ctx context.Context, req BootstrapRequest) (confi
 
 	c.say(req.Quiet, "bootstrap: %s at %s into %s", url, shortSha(sha), root)
 
-	clone := mirrorOf(req.CacheDir, url)
+	clone := mirrorOf(req.CacheDir, string(url))
 
 	record, err := synccontroller.ReadRecord(c.fs, root)
 	if err != nil {

@@ -58,3 +58,28 @@ func TestANameHoldsNoPartOfALogin(t *testing.T) {
 	assert.NotContains(t, one, "user")
 	assert.NotEqual(t, one, other)
 }
+
+func TestTwoLongPathsThatDifferInOneSignGetTwoLocks(t *testing.T) {
+	t.Parallel()
+
+	deep := "/" + strings.Repeat("directory/", 30)
+	dotted, dashed := deep+"a.b/tool", deep+"a-b/tool"
+	require.Equal(t, sanitize(dotted), sanitize(dashed))
+
+	const factory = "git@example.com:org/factory.git"
+
+	assert.NotEqual(t, nameOfLocalContext(dotted, factory, shaA), nameOfLocalContext(dashed, factory, shaA))
+	assert.NotEqual(t, nameOfLocalContext("/ws/tool", dotted, shaA), nameOfLocalContext("/ws/tool", dashed, shaA))
+	assert.NotEqual(t, nameOfRemoteContext(dotted, shaA, factory, shaB), nameOfRemoteContext(dashed, shaA, factory, shaB))
+	assert.NotEqual(t, mirrorOf("/cache", dotted), mirrorOf("/cache", dashed))
+	assert.NotEqual(t,
+		warmTupleKey(Request{Target: dotted + "@" + fullShaA, Factory: factory + "@" + fullShaB}),
+		warmTupleKey(Request{Target: dashed + "@" + fullShaA, Factory: factory + "@" + fullShaB}))
+}
+
+func TestAPartOfOnePathNeverCountsAsAPartOfTheOther(t *testing.T) {
+	t.Parallel()
+
+	name := strings.Repeat("a", longestName+1)
+	assert.NotEqual(t, fittingName(name, "ab", "c"), fittingName(name, "a", "bc"))
+}

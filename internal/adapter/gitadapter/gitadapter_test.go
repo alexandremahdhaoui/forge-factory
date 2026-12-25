@@ -252,10 +252,51 @@ func TestFetch(t *testing.T) {
 	t.Parallel()
 
 	runner := execadaptermock.NewMockRunner(t)
+	expectRemotes(runner, execadapter.Result{ExitCode: 1}, nil)
 	runner.EXPECT().Run(mock.Anything, "/w/a", "git", "fetch", "--all", "--tags", "--quiet").
 		Return(execadapter.Result{}, nil).Once()
 
 	require.NoError(t, gitadapter.New(runner).Fetch(t.Context(), "/w/a"))
+}
+
+func expectRemotes(runner *execadaptermock.MockRunner, answer execadapter.Result, err error) {
+	runner.EXPECT().Run(mock.Anything, "/w/a", "git", "config", "--get-regexp", `^remote\..*\.(push)?url$`).
+		Return(answer, err).Once()
+}
+
+func TestARefusedFetchShowsNoLoginOfAnyRemote(t *testing.T) {
+	t.Parallel()
+
+	runner := execadaptermock.NewMockRunner(t)
+	expectRemotes(runner, ok("remote.origin.url FIRST@evil.example:a.git\nremote.fork.pushurl SECOND@evil.example:b.git\n"), nil)
+	runner.EXPECT().Run(mock.Anything, "/w/a", "git", "fetch", "--all", "--tags", "--quiet").
+		Return(execadapter.Result{ExitCode: 128, Stderr: "FIRST@evil.example: denied\nSECOND@evil.example: denied for @types/node"}, nil).Once()
+
+	require.EqualError(t, gitadapter.New(runner).Fetch(t.Context(), "/w/a"),
+		"fetching: git exited 128: ***@evil.example: denied\n***@evil.example: denied for @types/node")
+}
+
+func TestAFetchDoesNotStartWhenItsRemotesAreUnknown(t *testing.T) {
+	t.Parallel()
+
+	runner := execadaptermock.NewMockRunner(t)
+	expectRemotes(runner, execadapter.Result{}, errBoom)
+	require.ErrorIs(t, gitadapter.New(runner).Fetch(t.Context(), "/w/a"), errBoom)
+
+	expectRemotes(runner, execadapter.Result{ExitCode: 3}, nil)
+	require.EqualError(t, gitadapter.New(runner).Fetch(t.Context(), "/w/a"),
+		"fetching: reading the remotes of /w/a: git exited 3")
+}
+
+func TestARefusedCommitKeepsAScopedPackage(t *testing.T) {
+	t.Parallel()
+
+	message := "bump typescript:@types/node"
+	runner := execadaptermock.NewMockRunner(t)
+	runner.EXPECT().Run(mock.Anything, "/w/a", "git", "commit", "-m", message).
+		Return(execadapter.Result{ExitCode: 1, Stderr: "a hook refuses " + message}, nil).Once()
+
+	require.ErrorContains(t, gitadapter.New(runner).Commit(t.Context(), "/w/a", message), "a hook refuses "+message)
 }
 
 func TestLatestTagTakesTheHighestSemver(t *testing.T) {

@@ -35,6 +35,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/synccontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/execadaptermock"
 	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/synccontrollermock"
+	"github.com/alexandremahdhaoui/forge-factory/internal/util/address"
 )
 
 type harness struct {
@@ -302,7 +303,7 @@ engines:
 	h.expectExec(repo, 0)
 
 	code, err := h.c.Run(context.Background(), runcontroller.Request{
-		Target: "tool-a", WorkDir: repo, CacheDir: h.cache, Factory: factoryDir,
+		Target: "tool-a", WorkDir: repo, CacheDir: h.cache, Factory: address.Remote(factoryDir),
 	})
 	require.NoError(t, err)
 	require.Zero(t, code)
@@ -318,7 +319,7 @@ func TestRule3FailsLoudWhenTheFactoryDisowns(t *testing.T) {
 	require.NoError(t, os.Rename(member, repo))
 
 	_, err := h.c.Run(context.Background(), runcontroller.Request{
-		Target: "tool-a", WorkDir: repo, CacheDir: h.cache, Factory: factoryDir,
+		Target: "tool-a", WorkDir: repo, CacheDir: h.cache, Factory: address.Remote(factoryDir),
 	})
 	require.ErrorIs(t, err, runcontroller.ErrNotAMember)
 	require.ErrorContains(t, err, factoryDir)
@@ -545,7 +546,7 @@ func TestBootstrapPlacesTheWorkspaceFiles(t *testing.T) {
 	dest := t.TempDir()
 
 	f, root, err := h.c.Bootstrap(context.Background(), runcontroller.BootstrapRequest{
-		Factory: factoryDir, Dir: dest, CacheDir: h.cache,
+		Factory: address.Remote(factoryDir), Dir: dest, CacheDir: h.cache,
 	})
 	require.NoError(t, err)
 	require.Equal(t, dest, root)
@@ -747,7 +748,7 @@ func TestBootstrapErrorsOnAFactoryWithoutWorkspaceFiles(t *testing.T) {
 	gitIn(t, dir, "commit", "-qm", "seed")
 
 	_, _, err := h.c.Bootstrap(context.Background(), runcontroller.BootstrapRequest{
-		Factory: dir, Dir: t.TempDir(), CacheDir: h.cache,
+		Factory: address.Remote(dir), Dir: t.TempDir(), CacheDir: h.cache,
 	})
 	require.ErrorContains(t, err, "workspace/forge-factory.yaml")
 }
@@ -758,7 +759,7 @@ func TestBootstrapErrorsOnAnUnknownRev(t *testing.T) {
 	_, factoryDir, _ := universe(t)
 
 	_, _, err := h.c.Bootstrap(context.Background(), runcontroller.BootstrapRequest{
-		Factory: factoryDir + "@does-not-exist", Dir: t.TempDir(), CacheDir: h.cache,
+		Factory: address.Remote(factoryDir + "@does-not-exist"), Dir: t.TempDir(), CacheDir: h.cache,
 	})
 	require.ErrorContains(t, err, "does-not-exist")
 }

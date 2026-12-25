@@ -59,23 +59,54 @@ func New(runner execadapter.Runner) *CLI {
 }
 
 func (g *CLI) run(ctx context.Context, dir, what string, args ...string) (execadapter.Result, error) {
+	return g.runWithRemotes(ctx, dir, what, nil, args...)
+}
+
+func (g *CLI) runWithRemotes(
+	ctx context.Context,
+	dir, what string,
+	remotes []string,
+	args ...string,
+) (execadapter.Result, error) {
 	res, err := g.runner.Run(ctx, dir, "git", args...)
-	answer := strings.TrimSpace(res.Stderr)
-
-	for _, arg := range args {
-		what = address.TextWithoutLogin(what, arg)
-		answer = address.TextWithoutLogin(answer, arg)
-	}
-
 	if err != nil {
 		return res, fmt.Errorf("%s: %w", what, err)
 	}
 
 	if res.ExitCode != 0 {
+		answer := strings.TrimSpace(res.Stderr)
+		for _, remote := range remotes {
+			answer = address.TextWithoutLogin(answer, remote)
+		}
+
 		return res, fmt.Errorf("%s: git exited %d: %s", what, res.ExitCode, answer)
 	}
 
 	return res, nil
+}
+
+func (g *CLI) remotesOf(ctx context.Context, dir string) ([]string, error) {
+	const noRemote = 1
+
+	what := "reading the remotes of " + dir
+
+	res, err := g.runner.Run(ctx, dir, "git", "config", "--get-regexp", `^remote\..*\.(push)?url$`)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", what, err)
+	}
+
+	if res.ExitCode > noRemote {
+		return nil, fmt.Errorf("%s: git exited %d", what, res.ExitCode)
+	}
+
+	var remotes []string
+
+	for line := range strings.Lines(res.Stdout) {
+		_, remote, _ := strings.Cut(strings.TrimSpace(line), " ")
+		remotes = append(remotes, remote)
+	}
+
+	return remotes, nil
 }
 
 func (g *CLI) Init(ctx context.Context, dir string) error {
@@ -85,7 +116,7 @@ func (g *CLI) Init(ctx context.Context, dir string) error {
 }
 
 func (g *CLI) Clone(ctx context.Context, url, dir string) error {
-	_, err := g.run(ctx, "", "cloning "+url, "clone", url, dir)
+	_, err := g.runWithRemotes(ctx, "", "cloning "+address.WithoutLogin(url), []string{url}, "clone", url, dir)
 
 	return err
 }
@@ -134,14 +165,16 @@ func (g *CLI) RemoteSHA(ctx context.Context, url, ref string) (string, error) {
 		ref = "main"
 	}
 
-	res, err := g.run(ctx, "", "reading "+ref+" of "+url, "ls-remote", url, "refs/heads/"+ref)
+	what := "reading " + ref + " of " + address.WithoutLogin(url)
+
+	res, err := g.runWithRemotes(ctx, "", what, []string{url}, "ls-remote", url, "refs/heads/"+ref)
 	if err != nil {
 		return "", err
 	}
 
 	fields := strings.Fields(res.Stdout)
 	if len(fields) == 0 {
-		return "", fmt.Errorf("reading %s of %s: no such ref", ref, address.WithoutLogin(url))
+		return "", fmt.Errorf("%s: no such ref", what)
 	}
 
 	return fields[0], nil
@@ -192,7 +225,12 @@ func (g *CLI) Checkout(ctx context.Context, dir, sha string) error {
 }
 
 func (g *CLI) Fetch(ctx context.Context, dir string) error {
-	_, err := g.run(ctx, dir, "fetching", "fetch", "--all", "--tags", "--quiet")
+	remotes, err := g.remotesOf(ctx, dir)
+	if err != nil {
+		return fmt.Errorf("fetching: %w", err)
+	}
+
+	_, err = g.runWithRemotes(ctx, dir, "fetching", remotes, "fetch", "--all", "--tags", "--quiet")
 
 	return err
 }

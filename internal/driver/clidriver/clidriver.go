@@ -38,6 +38,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/statuscontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/synccontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/toolingcontroller"
+	"github.com/alexandremahdhaoui/forge-factory/internal/util/address"
 	"github.com/alexandremahdhaoui/forge-factory/pkg/config"
 )
 
@@ -498,7 +499,7 @@ func (d *Driver) runRun(ctx context.Context, args []string) error {
 		return fmt.Errorf("run takes a target and an optional runnable name: %w", ErrUsage)
 	}
 
-	req.Factory = *factory
+	req.Factory = address.Remote(*factory)
 	req.Force = *force
 	req.Quiet = *quiet
 	req.CacheDir = *cache
@@ -543,7 +544,7 @@ func (d *Driver) runBootstrap(ctx context.Context, args []string) error {
 	}
 
 	f, root, err := d.run.Bootstrap(ctx, runcontroller.BootstrapRequest{
-		Factory: rest[0], Dir: dir, Quiet: *quiet, CacheDir: *cache,
+		Factory: address.Remote(rest[0]), Dir: dir, Quiet: *quiet, CacheDir: *cache,
 	})
 	if err != nil {
 		return err
@@ -596,7 +597,7 @@ func renderAdd(repo config.Repo, report addcontroller.Report) string {
 	fmt.Fprintf(&b, "added %s\n", repo.Name)
 
 	if report.Cloned {
-		fmt.Fprintf(&b, "  cloned %s\n", repo.URL)
+		fmt.Fprintf(&b, "  cloned %s\n", address.Remote(repo.URL))
 	} else {
 		fmt.Fprintf(&b, "  kept the clone that was already there\n")
 	}

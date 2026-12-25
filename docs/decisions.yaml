@@ -71,11 +71,14 @@ decisions:
     decision: >-
       A directory and its lock file keep the readable name of the addresses up
       to 250 characters. A longer name keeps its first 100 characters and ends
-      with a digest of the complete name. An address with a login gets the name
+      with a digest of the complete name and of the original paths and
+      addresses. An address with a login gets the name
       without the login and ends with a digest of the complete address.
     because: >-
       Two processes with the same paths compute the same name, so both wait at
-      the same lock. An older version uses the same readable name, so an old
+      the same lock. The readable name writes a dot and a dash as one sign, so
+      only the original path separates two long paths such as a.b and a-b. An
+      older version uses the same readable name, so an old
       and a new process also meet at one lock. An older version cannot open a
       lock with a longer name, because the file system refuses the name, so no
       old process ever runs there. An older version writes the login into the

@@ -14,7 +14,11 @@
 
 package runcontroller
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/alexandremahdhaoui/forge-factory/internal/util/address"
+)
 
 func TestSplitTargetShapes(t *testing.T) {
 	t.Parallel()
@@ -27,7 +31,7 @@ func TestSplitTargetShapes(t *testing.T) {
 	}
 	for _, c := range cases {
 		module, sub, rev := splitTarget(c.in)
-		if module != c.module || sub != c.sub || rev != c.rev {
+		if string(module) != c.module || sub != c.sub || rev != c.rev {
 			t.Errorf("splitTarget(%q) = %q %q %q", c.in, module, sub, rev)
 		}
 	}
@@ -43,8 +47,8 @@ func TestSplitRevKeepsSSHUserinfo(t *testing.T) {
 		{"/abs/path@abc123", "/abs/path", "abc123"},
 	}
 	for _, c := range cases {
-		url, rev := splitRev(c.in)
-		if url != c.url || rev != c.rev {
+		url, rev := splitRev(address.Remote(c.in))
+		if string(url) != c.url || rev != c.rev {
 			t.Errorf("splitRev(%q) = %q %q", c.in, url, rev)
 		}
 	}
