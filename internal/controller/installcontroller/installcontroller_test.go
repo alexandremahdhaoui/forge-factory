@@ -30,16 +30,15 @@ import (
 )
 
 type entry struct {
-	name    string
-	body    string
-	mode    int64
-	dir     bool
-	link    string
-	badType bool
+	name     string
+	body     string
+	mode     int64
+	dir      bool
+	link     string
+	hardLink string
+	badType  bool
 }
 
-// buildTar writes a tar (optionally gzipped) holding the entries and answers
-// the file path the built archive sits at.
 func buildTar(t *testing.T, gz bool, entries []entry) string {
 	t.Helper()
 
@@ -59,6 +58,9 @@ func buildTar(t *testing.T, gz bool, entries []entry) string {
 		case e.link != "":
 			hdr.Typeflag = tar.TypeSymlink
 			hdr.Linkname = e.link
+		case e.hardLink != "":
+			hdr.Typeflag = tar.TypeLink
+			hdr.Linkname = e.hardLink
 		case e.badType:
 			hdr.Typeflag = tar.TypeFifo
 		default:
@@ -148,8 +150,6 @@ func TestATarGzLaysOutWithStrip(t *testing.T) {
 	assert.NotZero(t, info.Mode().Perm()&0o100, "the executable bit survives")
 }
 
-// Rust's component tarballs are the reason picks exist: rustc/, cargo/ and
-// rust-std-*/ each merge INTO the one prefix.
 func TestPicksMergeSubtreesIntoOnePrefix(t *testing.T) {
 	t.Parallel()
 
@@ -197,8 +197,6 @@ func TestAZipLaysOut(t *testing.T) {
 	assert.ElementsMatch(t, []string{"bin"}, installed)
 }
 
-// A bare file lands executable, and an at-only pick renames it: a release
-// asset called pnpm-linux-x64 lands as pnpm.
 func TestAFileLandsExecutableAndAnAtOnlyPickRenames(t *testing.T) {
 	t.Parallel()
 
@@ -222,8 +220,6 @@ func TestAFileLandsExecutableAndAnAtOnlyPickRenames(t *testing.T) {
 	assert.NotZero(t, info.Mode().Perm()&0o100)
 }
 
-// Containment is the contract: an entry that would climb out refuses the
-// whole install, and so does a symlink whose target escapes.
 func TestAnEscapingEntryRefusesTheInstall(t *testing.T) {
 	t.Parallel()
 
@@ -266,7 +262,6 @@ func TestAnAbsoluteSymlinkRefusesTheInstall(t *testing.T) {
 	require.ErrorIs(t, err, installcontroller.ErrEscape)
 }
 
-// A contained relative symlink is how every runtime ships its bin dir.
 func TestAContainedSymlinkLands(t *testing.T) {
 	t.Parallel()
 
@@ -312,8 +307,6 @@ func TestAnUnexpectedEntryTypeIsRefused(t *testing.T) {
 	require.ErrorContains(t, err, "which this engine does not lay out")
 }
 
-// An exact pick match lands the file at the pick's target - the file form
-// of the subtree rule.
 func TestAnExactPickMatchRenames(t *testing.T) {
 	t.Parallel()
 
@@ -386,7 +379,6 @@ func TestAnEscapingZipEntryRefusesTheInstall(t *testing.T) {
 	require.ErrorIs(t, err, installcontroller.ErrEscape)
 }
 
-// A file artifact whose pick names a path outside the prefix refuses.
 func TestAnEscapingFilePickRefuses(t *testing.T) {
 	t.Parallel()
 
@@ -403,8 +395,6 @@ func TestAnEscapingFilePickRefuses(t *testing.T) {
 	require.ErrorIs(t, err, installcontroller.ErrEscape)
 }
 
-// Entries stripped into nothing simply do not land - the root directory
-// entry of every tarball.
 func TestStripSwallowsTheRootEntry(t *testing.T) {
 	t.Parallel()
 
@@ -424,7 +414,6 @@ func TestStripSwallowsTheRootEntry(t *testing.T) {
 	assert.ElementsMatch(t, []string{"f"}, installed)
 }
 
-// An exact pick with an empty At lays the subtree at the prefix root.
 func TestAnExactPickWithNoAtLandsAtTheRoot(t *testing.T) {
 	t.Parallel()
 
@@ -461,8 +450,6 @@ func TestACorruptTarIsRefusedByName(t *testing.T) {
 	require.ErrorContains(t, err, "reading the tar")
 }
 
-// A file artifact with a from-bearing pick keeps the url's base name: the
-// rename form is at-only, and anything else is not a rename.
 func TestAFileWithAFromPickKeepsItsName(t *testing.T) {
 	t.Parallel()
 
@@ -482,8 +469,6 @@ func TestAFileWithAFromPickKeepsItsName(t *testing.T) {
 	assert.Equal(t, []string{"tool-x64"}, installed)
 }
 
-// The pax global header every GNU tarball opens with carries no file and is
-// skipped rather than refused.
 func TestAPaxGlobalHeaderIsSkipped(t *testing.T) {
 	t.Parallel()
 
@@ -513,8 +498,6 @@ func TestAPaxGlobalHeaderIsSkipped(t *testing.T) {
 	assert.ElementsMatch(t, []string{"f"}, installed)
 }
 
-// A file entry under a path already taken by a regular file cannot create
-// its parent directory and fails rather than clobbering.
 func TestAFileBlockingADirectoryFailsTheLayout(t *testing.T) {
 	t.Parallel()
 
@@ -558,8 +541,106 @@ func TestAFilePickBlockedByAFileFails(t *testing.T) {
 	require.Error(t, err)
 }
 
-// A symlink may climb directories as long as it RESOLVES inside the prefix:
-// the JRE ships links from legal/jdk.localedata to ../java.base.
+func TestAHardLinkCountsItsTargetFromTheRootOfTheArchive(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		artifact runtimetypes.Artifact
+		link     string
+	}{
+		"plain": {
+			artifact: runtimetypes.Artifact{},
+			link:     "toy/dist/b/LICENSE",
+		},
+		"strip": {
+			artifact: runtimetypes.Artifact{Strip: 1},
+			link:     "dist/b/LICENSE",
+		},
+		"pick": {
+			artifact: runtimetypes.Artifact{Strip: 1, Picks: []runtimetypes.Pick{{From: "dist", At: "lib"}}},
+			link:     "lib/b/LICENSE",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			archive := buildTar(t, false, []entry{
+				{name: "toy/dist/a/LICENSE", body: "ISC"},
+				{name: "toy/dist/b/LICENSE", hardLink: "toy/dist/a/LICENSE"},
+			})
+
+			prefix := t.TempDir()
+			artifact := tc.artifact
+			artifact.URL, artifact.Unpack = "https://x/toy.tar", "tar"
+
+			_, err := installcontroller.New().Install(
+				[]installcontroller.Fetched{{Artifact: artifact, Path: archive}}, prefix)
+			require.NoError(t, err)
+
+			body, err := os.ReadFile(filepath.Join(prefix, filepath.FromSlash(tc.link)))
+			require.NoError(t, err)
+			assert.Equal(t, "ISC", string(body))
+		})
+	}
+}
+
+func TestAHardLinkWithoutARegularFileInsideThePrefixRefusesTheInstall(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		artifact runtimetypes.Artifact
+		entries  []entry
+		want     error
+	}{
+		"target outside of the prefix": {
+			entries: []entry{{name: "bin/evil", hardLink: "../outside"}},
+			want:    installcontroller.ErrEscape,
+		},
+		"target left out by strip": {
+			artifact: runtimetypes.Artifact{Strip: 1},
+			entries: []entry{
+				{name: "LICENSE", body: "ISC"},
+				{name: "toy/LICENSE", hardLink: "LICENSE"},
+			},
+			want: installcontroller.ErrLinkTarget,
+		},
+		"target left out by the picks": {
+			artifact: runtimetypes.Artifact{Picks: []runtimetypes.Pick{{From: "bin"}}},
+			entries: []entry{
+				{name: "doc/LICENSE", body: "ISC"},
+				{name: "bin/LICENSE", hardLink: "doc/LICENSE"},
+			},
+			want: installcontroller.ErrLinkTarget,
+		},
+		"target that the archive never laid out": {
+			entries: []entry{{name: "bin/tool", hardLink: "bin/absent"}},
+			want:    installcontroller.ErrLinkTarget,
+		},
+		"target that is a symbolic link": {
+			entries: []entry{
+				{name: "a/b/up", link: "../../c"},
+				{name: "up", hardLink: "a/b/up"},
+			},
+			want: installcontroller.ErrLinkTarget,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			artifact := tc.artifact
+			artifact.URL, artifact.Unpack = "https://x/a.tar", "tar"
+
+			_, err := installcontroller.New().Install([]installcontroller.Fetched{{
+				Artifact: artifact, Path: buildTar(t, false, tc.entries),
+			}}, t.TempDir())
+			require.ErrorIs(t, err, tc.want)
+
+			link := tc.entries[len(tc.entries)-1]
+			require.ErrorContains(t, err, "-> "+link.hardLink)
+		})
+	}
+}
+
 func TestAClimbingSymlinkThatStaysInsideLands(t *testing.T) {
 	t.Parallel()
 
