@@ -26,6 +26,11 @@ import (
 
 var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
+var architectureInURL = map[string]string{
+	"amd64": `[-_](amd64|x86_64|x64)([-_.]|$)`,
+	"arm64": `[-_](arm64|aarch64)([-_.]|$)`,
+}
+
 type describer interface {
 	Describe(runtimetypes.Input) (runtimetypes.Description, error)
 }
@@ -79,6 +84,10 @@ func TestEveryDescriberAnswersBothLinuxPlatforms(t *testing.T) {
 					assert.Regexp(t, `^https://`, a.URL)
 					assert.Regexp(t, sha256Hex, a.SHA256)
 					assert.Contains(t, []string{"tar", "tar-gz", "zip", "file"}, a.Unpack)
+
+					if tc.name != "openapi-generator" {
+						assert.Regexp(t, architectureInURL[arch], a.URL)
+					}
 				}
 			}
 		})

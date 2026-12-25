@@ -618,6 +618,7 @@ func TestAHardLinkWithoutARegularFileInsideThePrefixRefusesTheInstall(t *testing
 		},
 		"target that is a symbolic link": {
 			entries: []entry{
+				{name: "c", body: "c"},
 				{name: "a/b/up", link: "../../c"},
 				{name: "up", hardLink: "a/b/up"},
 			},
