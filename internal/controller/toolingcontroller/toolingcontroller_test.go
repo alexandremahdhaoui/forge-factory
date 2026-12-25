@@ -15,7 +15,6 @@
 package toolingcontroller_test
 
 import (
-	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -38,8 +37,8 @@ type mapSource map[string][]byte
 
 func (m mapSource) Fetch(name string) ([]byte, error) {
 	data, ok := m[name]
-	if !ok && name == "index.json.sig" {
-		return ed25519.Sign(keyOfThePipeline, m["index.json"]), nil
+	if signature, signed := signaturesOfThePipeline(m["index.json"])[name]; !ok && signed {
+		return signature, nil
 	}
 
 	if !ok {

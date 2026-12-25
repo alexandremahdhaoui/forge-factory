@@ -63,13 +63,15 @@ forge and refuses a source without a correct signature. Only a release after
 v0.59.0 has a signature, so an older release does not work as a source. The
 signature proves the author and not the age of a release. Your source therefore
 decides which signed release you get, and `sync` accepts an older one too.
+When forge also holds an ML-DSA-65 key, the source needs the second signature
+`index.json.mldsa65.sig` as well.
 Every byte is verified against the index before it lands; a tampered asset
 fails the whole apply with nothing written. A warm store downloads nothing.
 
 ## Airgap
 
 There is no bundle format because the release IS the bundle: mirror its
-assets (`index.json`, `index.json.sig` and the binaries) to a directory by any means - a proxy, a
+assets (`index.json`, its signatures and the binaries) to a directory by any means - a proxy, a
 USB stick - and point `--tooling-from` at it. Identical verification,
 identical store, zero network.
 
