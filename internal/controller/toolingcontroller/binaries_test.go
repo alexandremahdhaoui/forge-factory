@@ -56,7 +56,7 @@ func TestProvisionBinariesBuildsIntoTheStoreAndLinks(t *testing.T) {
 	runner := execadaptermock.NewMockRunner(t)
 	goInstallFake(t, runner, "the-built-binary")
 
-	c := toolingcontroller.New(fsadapter.New(), runner, lockadapter.New())
+	c := toolingcontroller.New(fsadapter.New(), runner, lockadapter.New(), knownKeys)
 
 	report, err := c.ProvisionBinaries(context.Background(), root, store,
 		[]toolingcontroller.Binary{{
@@ -75,7 +75,7 @@ func TestProvisionBinariesBuildsIntoTheStoreAndLinks(t *testing.T) {
 	assert.NotZero(t, info.Mode()&0o111, "a provisioned tool must execute")
 
 	// A second provision reuses the (module, version) build: no runner call.
-	again, err := toolingcontroller.New(fsadapter.New(), execadaptermock.NewMockRunner(t), lockadapter.New()).
+	again, err := toolingcontroller.New(fsadapter.New(), execadaptermock.NewMockRunner(t), lockadapter.New(), knownKeys).
 		ProvisionBinaries(context.Background(), root, store,
 			[]toolingcontroller.Binary{{
 				Name: "mockery", Module: "github.com/vektra/mockery/v3", Version: "v3.5.5",
@@ -88,7 +88,7 @@ func TestProvisionBinariesBuildsIntoTheStoreAndLinks(t *testing.T) {
 func TestProvisionBinariesRefusesAFloatingVersion(t *testing.T) {
 	t.Parallel()
 
-	c := toolingcontroller.New(fsadapter.New(), execadaptermock.NewMockRunner(t), lockadapter.New())
+	c := toolingcontroller.New(fsadapter.New(), execadaptermock.NewMockRunner(t), lockadapter.New(), knownKeys)
 
 	for _, version := range []string{"", "latest"} {
 		_, err := c.ProvisionBinaries(context.Background(), t.TempDir(), t.TempDir(),
@@ -104,7 +104,7 @@ func TestProvisionBinariesSurfacesABuildFailure(t *testing.T) {
 	runner.EXPECT().RunEnv(mock.Anything, "", mock.Anything, "go", "install", "m/x@v1.0.0").
 		Return(execadapter.Result{ExitCode: 1, Stderr: "no required module"}, nil).Once()
 
-	c := toolingcontroller.New(fsadapter.New(), runner, lockadapter.New())
+	c := toolingcontroller.New(fsadapter.New(), runner, lockadapter.New(), knownKeys)
 
 	_, err := c.ProvisionBinaries(context.Background(), t.TempDir(), t.TempDir(),
 		[]toolingcontroller.Binary{{Name: "x", Module: "m/x", Version: "v1.0.0"}})
@@ -115,7 +115,7 @@ func TestProvisionBinariesSurfacesABuildFailure(t *testing.T) {
 func TestProvisionBinariesWithNothingDeclaredDoesNothing(t *testing.T) {
 	t.Parallel()
 
-	report, err := toolingcontroller.New(fsadapter.New(), execadaptermock.NewMockRunner(t), lockadapter.New()).
+	report, err := toolingcontroller.New(fsadapter.New(), execadaptermock.NewMockRunner(t), lockadapter.New(), knownKeys).
 		ProvisionBinaries(context.Background(), t.TempDir(), t.TempDir(), nil)
 	require.NoError(t, err)
 	assert.Empty(t, report.Installed)
@@ -151,7 +151,7 @@ func TestTwoVersionsOfOneToolDoNotShareAStagingDir(t *testing.T) {
 			return execadapter.Result{}, nil
 		}).Twice()
 
-	c := toolingcontroller.New(fsadapter.New(), runner, lockadapter.New())
+	c := toolingcontroller.New(fsadapter.New(), runner, lockadapter.New(), knownKeys)
 
 	type result struct {
 		root string

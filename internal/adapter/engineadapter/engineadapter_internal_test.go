@@ -29,7 +29,7 @@ import (
 
 func callerOf(program string, stderr *bytes.Buffer) *MCPCaller {
 	c := NewMCPCaller("v0.0.0-test", stderr)
-	c.resolve = func(string, string) (enginestart.Program, error) { return enginestart.Program{Path: program}, nil }
+	c.Resolve = func(string, string) (enginestart.Program, error) { return enginestart.Program{Path: program}, nil }
 
 	return c
 }

@@ -40,6 +40,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/toolingcontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/driver/clidriver"
 	"github.com/alexandremahdhaoui/forge-factory/internal/util/address"
+	"github.com/alexandremahdhaoui/forge/pkg/engineregistry"
 	"github.com/alexandremahdhaoui/forge/pkg/engineversion"
 )
 
@@ -83,7 +84,7 @@ func run(ctx context.Context, args []string) error {
 		revisioncontroller.New(caller, fs, git),
 		statuscontroller.New(fs, git),
 		runcontroller.New(fs, git, execadapter.New(), sync, lockadapter.New(), address.Printer{To: os.Stderr}),
-		toolingcontroller.New(fs, execadapter.New(), lockadapter.New()),
+		toolingcontroller.New(fs, execadapter.New(), lockadapter.New(), engineregistry.PublicKeys),
 		runtimecontroller.New(caller, fs, lockadapter.New()),
 		os.Exit,
 	)

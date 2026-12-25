@@ -24,6 +24,7 @@ import (
 	"testing"
 
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/engineadapter"
+	"github.com/alexandremahdhaoui/forge/pkg/enginestart"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -66,7 +67,12 @@ func repoRoot() string {
 }
 
 func caller() *engineadapter.MCPCaller {
-	return engineadapter.NewMCPCaller("test", os.Stderr)
+	caller := engineadapter.NewMCPCaller("test", os.Stderr)
+	caller.Resolve = func(uri, _ string) (enginestart.Program, error) {
+		return enginestart.Program{Path: filepath.Join(binDir, filepath.Base(uri))}, nil
+	}
+
+	return caller
 }
 
 type repo struct {

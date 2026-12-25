@@ -32,6 +32,7 @@ package toolingcontroller
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -44,6 +45,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/execadapter"
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/fsadapter"
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/lockadapter"
+	"github.com/alexandremahdhaoui/forge/pkg/engineregistry"
 	"github.com/alexandremahdhaoui/forge/pkg/registrytypes"
 )
 
@@ -94,12 +96,15 @@ type Controller struct {
 	// processes. The store is user-global; two workspaces syncing at once,
 	// or two CI jobs on one restored cache, is the ordinary case.
 	lock lockadapter.Locker
+	keys PublicKeys
 }
+
+type PublicKeys func() ([]ed25519.PublicKey, error)
 
 var _ Applier = (*Controller)(nil)
 
-func New(fs fsadapter.FS, runner execadapter.Runner, lock lockadapter.Locker) *Controller {
-	return &Controller{fs: fs, runner: runner, lock: lock}
+func New(fs fsadapter.FS, runner execadapter.Runner, lock lockadapter.Locker, keys PublicKeys) *Controller {
+	return &Controller{fs: fs, runner: runner, lock: lock, keys: keys}
 }
 
 // Apply consumes the source's index: verify every blob into the store,
@@ -211,9 +216,19 @@ func (c *Controller) readIndex(source Fetcher) (registrytypes.Index, error) {
 		return registrytypes.Index{}, fmt.Errorf("fetching the distribution index: %w", err)
 	}
 
-	var index registrytypes.Index
-	if err := json.Unmarshal(raw, &index); err != nil {
-		return registrytypes.Index{}, fmt.Errorf("parsing the distribution index: %w", err)
+	signature, err := source.Fetch(engineregistry.SignatureFile)
+	if err != nil {
+		return registrytypes.Index{}, fmt.Errorf("fetching the signature %s of the distribution: %w", engineregistry.SignatureFile, err)
+	}
+
+	known, err := c.keys()
+	if err != nil {
+		return registrytypes.Index{}, fmt.Errorf("checking the signature of the distribution: %w", err)
+	}
+
+	index, err := engineregistry.Open(raw, signature, known)
+	if err != nil {
+		return registrytypes.Index{}, fmt.Errorf("reading the distribution index: %w", err)
 	}
 
 	if index.Revision == "" {

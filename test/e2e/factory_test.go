@@ -18,6 +18,7 @@ package e2e_test
 
 import (
 	"crypto/sha256"
+	"debug/buildinfo"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -41,7 +42,7 @@ func TestMain(m *testing.M) {
 
 	binDir = dir
 
-	cmd := exec.Command("go", "build", "-o", dir, "./cmd/...")
+	cmd := exec.Command("go", "build", "-ldflags", "-X main.version=test", "-o", dir, "./cmd/...")
 	cmd.Dir = repoRoot()
 	cmd.Stderr = os.Stderr
 
@@ -427,7 +428,7 @@ func TestCheckoutPutsAMemberOnItsProvenSHA(t *testing.T) {
 
 	write(t, filepath.Join(root, "forge-factory.yaml"), factory+`
 state:
-  engine: forge://`+filepath.Base(engine)+`
+  engine: `+addressOf(t, engine)+`
   spec:
     path: `+store+`
 `)
@@ -437,6 +438,15 @@ state:
 
 	assert.Equal(t, first, headSHA(t, repo), "the member sits on the SHA the revision proved")
 	assert.Contains(t, out, "wrote go.work", "a checkout syncs to match")
+}
+
+func addressOf(t *testing.T, program string) string {
+	t.Helper()
+
+	built, err := buildinfo.ReadFile(program)
+	require.NoError(t, err)
+
+	return "forge://" + built.Path + "@" + built.Main.Version
 }
 
 func TestCheckoutRestoresTheRevisionsDependencyLocks(t *testing.T) {
@@ -468,7 +478,7 @@ func TestCheckoutRestoresTheRevisionsDependencyLocks(t *testing.T) {
 
 	write(t, filepath.Join(root, "forge-factory.yaml"), factory+`
 state:
-  engine: forge://`+filepath.Base(engine)+`
+  engine: `+addressOf(t, engine)+`
   spec:
     path: `+store+`
 `)
@@ -500,7 +510,7 @@ func TestCheckoutRefusesToDestroyUncommittedWork(t *testing.T) {
 
 	write(t, filepath.Join(root, "forge-factory.yaml"), factory+`
 state:
-  engine: forge://`+filepath.Base(engine)+`
+  engine: `+addressOf(t, engine)+`
   spec:
     path: `+store+`
 `)
@@ -521,7 +531,7 @@ func TestCheckoutReportsARevisionNobodyMinted(t *testing.T) {
 
 	write(t, filepath.Join(root, "forge-factory.yaml"), factory+`
 state:
-  engine: forge://`+filepath.Base(engine)+`
+  engine: `+addressOf(t, engine)+`
   spec:
     path: `+filepath.Join(root, "state")+`
 `)

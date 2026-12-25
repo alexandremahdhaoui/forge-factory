@@ -15,6 +15,7 @@
 package toolingcontroller_test
 
 import (
+	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -33,11 +34,14 @@ import (
 	"github.com/alexandremahdhaoui/forge/pkg/registrytypes"
 )
 
-// mapSource is a distribution held in memory: index.json plus assets.
 type mapSource map[string][]byte
 
 func (m mapSource) Fetch(name string) ([]byte, error) {
 	data, ok := m[name]
+	if !ok && name == "index.json.sig" {
+		return ed25519.Sign(keyOfThePipeline, m["index.json"]), nil
+	}
+
 	if !ok {
 		return nil, fmt.Errorf("no %s in the source", name)
 	}
@@ -95,7 +99,7 @@ func distribution(t *testing.T, revision string, tools map[string]string) mapSou
 func apply(t *testing.T, req toolingcontroller.Request) (toolingcontroller.Report, error) {
 	t.Helper()
 
-	return toolingcontroller.New(fsadapter.New(), execadapter.New(), lockadapter.New()).Apply(req)
+	return toolingcontroller.New(fsadapter.New(), execadapter.New(), lockadapter.New(), knownKeys).Apply(req)
 }
 
 func TestApplyPopulatesTheStoreAndLinksTheWorkspace(t *testing.T) {
@@ -278,7 +282,7 @@ func TestBrokenIndexesFailLoud(t *testing.T) {
 	}{
 		"no source":     {source: nil, want: "no distribution source"},
 		"missing index": {source: mapSource{}, want: "fetching the distribution index"},
-		"bad json":      {source: mapSource{"index.json": []byte("{")}, want: "parsing the distribution index"},
+		"bad json":      {source: mapSource{"index.json": []byte("{")}, want: "parsing index.json"},
 		"no revision": {
 			source: mapSource{"index.json": []byte(`{"tools":[{"name":"x"}]}`)},
 			want:   "names no revision",

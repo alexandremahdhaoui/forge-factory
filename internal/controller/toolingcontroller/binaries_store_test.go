@@ -47,7 +47,7 @@ func TestAProvisionedBinaryIsKeyedByItsPlatform(t *testing.T) {
 	runner := execadaptermock.NewMockRunner(t)
 	goInstallFake(t, runner, "built-here")
 
-	_, err := toolingcontroller.New(fsadapter.New(), runner, lockadapter.New()).
+	_, err := toolingcontroller.New(fsadapter.New(), runner, lockadapter.New(), knownKeys).
 		ProvisionBinaries(context.Background(), t.TempDir(), store, []toolingcontroller.Binary{mockery})
 	require.NoError(t, err)
 
@@ -76,7 +76,7 @@ func TestAStoreThatCannotBeLockedIsNotBuiltInto(t *testing.T) {
 
 	runner := execadaptermock.NewMockRunner(t) // no expectation: nothing may build
 
-	_, err := toolingcontroller.New(fsadapter.New(), runner, unlockable{}).
+	_, err := toolingcontroller.New(fsadapter.New(), runner, unlockable{}, knownKeys).
 		ProvisionBinaries(context.Background(), t.TempDir(), t.TempDir(), []toolingcontroller.Binary{mockery})
 	require.ErrorContains(t, err, "locking the store for mockery")
 	require.ErrorContains(t, err, "cannot lock")
@@ -92,7 +92,7 @@ func TestConcurrentProvisionsOfOneBinaryBuildItOnce(t *testing.T) {
 	runner := execadaptermock.NewMockRunner(t)
 	goInstallFake(t, runner, "built-once") // .Once(): a second go install fails the test
 
-	c := toolingcontroller.New(fsadapter.New(), runner, lockadapter.New())
+	c := toolingcontroller.New(fsadapter.New(), runner, lockadapter.New(), knownKeys)
 
 	var (
 		wg      sync.WaitGroup

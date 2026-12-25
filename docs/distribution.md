@@ -56,14 +56,17 @@ FORGE_DIST_MIRROR=<dir-or-url> forge-factory sync  # environment form
 The source is anywhere the release's assets are reachable: the release's
 own download URL
 (`https://github.com/<owner>/<repo>/releases/latest/download`), a directory
-someone copied them into, or an internal mirror. Every byte is verified
+someone copied them into, or an internal mirror. The pipeline signs
+`index.json` with an Ed25519 key, a common format for digital signatures.
+forge-factory checks the signature `index.json.sig` with the public keys of
+forge and refuses a source without a correct signature. Every byte is verified
 against the index before it lands; a tampered asset fails the whole apply
 with nothing written. A warm store downloads nothing.
 
 ## Airgap
 
 There is no bundle format because the release IS the bundle: mirror its
-assets (`index.json` + binaries) to a directory by any means - a proxy, a
+assets (`index.json`, `index.json.sig` and the binaries) to a directory by any means - a proxy, a
 USB stick - and point `--tooling-from` at it. Identical verification,
 identical store, zero network.
 
@@ -107,8 +110,9 @@ forge-ci's engines), one rule applies, canonical in forge's
 An engine is a program that a tool of the toolchain starts to do one task.
 Every tool finds its engines with forge's package `pkg/enginestart`. The page
 `docs/user/engine-registry.md` of forge explains the order of the search. A
-program on PATH starts only when its Go package is the complete address of the
-engine and its build is the build of the calling tool.
+released version of an engine always comes from the signed registry. A program
+on PATH starts only when the calling tool belongs to no release and the program
+comes from the same commit.
 
 `sync` writes the engines of every member into `.forge/engines.yaml`, so
 `forge://<name>` works in every member. `forge.yaml` and `forge-dev.yaml` of a
