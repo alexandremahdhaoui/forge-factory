@@ -56,7 +56,9 @@ build:
     engine: forge://generic-builder
     spec:
       command: go
-      args: ["run", "./cmd/docgen"]
+      args:
+        - run
+        - ./cmd/docgen
 
   - name: format-code
     src: .
@@ -66,58 +68,75 @@ build:
     src: ./cmd/forge-factory
     dest: ./build/bin
     engine: forge://go-build
-    platforms: [linux/amd64, linux/arm64]
+    platforms:
+      - linux/amd64
+      - linux/arm64
 
   - name: factory-lang-go
     src: ./cmd/factory-lang-go
     dest: ./build/bin
     engine: forge://go-build
-    platforms: [linux/amd64, linux/arm64]
+    platforms:
+      - linux/amd64
+      - linux/arm64
 
   - name: factory-lang-rust
     src: ./cmd/factory-lang-rust
     dest: ./build/bin
     engine: forge://go-build
-    platforms: [linux/amd64, linux/arm64]
+    platforms:
+      - linux/amd64
+      - linux/arm64
 
   - name: factory-lang-python
     src: ./cmd/factory-lang-python
     dest: ./build/bin
     engine: forge://go-build
-    platforms: [linux/amd64, linux/arm64]
+    platforms:
+      - linux/amd64
+      - linux/arm64
 
   - name: factory-lang-typescript
     src: ./cmd/factory-lang-typescript
     dest: ./build/bin
     engine: forge://go-build
-    platforms: [linux/amd64, linux/arm64]
+    platforms:
+      - linux/amd64
+      - linux/arm64
 
   - name: factory-fetch
     src: ./cmd/factory-fetch
     dest: ./build/bin
     engine: forge://go-build
-    platforms: [linux/amd64, linux/arm64]
+    platforms:
+      - linux/amd64
+      - linux/arm64
 
   - name: factory-install
     src: ./cmd/factory-install
     dest: ./build/bin
     engine: forge://go-build
-    platforms: [linux/amd64, linux/arm64]
+    platforms:
+      - linux/amd64
+      - linux/arm64
 
   - name: factory-runtime-archive
     src: ./cmd/factory-runtime-archive
     dest: ./build/bin
     engine: forge://go-build
-    platforms: [linux/amd64, linux/arm64]
+    platforms:
+      - linux/amd64
+      - linux/arm64
 
-# The CLI as a first class run target. Every toolchain runnable declares
-# forge-self-factory: the model has no exceptions.
 run:
   - name: forge-factory
     src: ./cmd/forge-factory
     factory: git@github.com:alexandremahdhaoui/forge-self-factory.git
 
 test:
+  - name: lint-license
+    runner: forge://license-lint
+
   - name: lint
     runner: forge://go-lint
 
@@ -125,76 +144,79 @@ test:
     runner: forge://generic-test-runner
     spec:
       command: sh
-      args: ["hack/standalone.sh"]
+      args:
+        - hack/standalone.sh
 
   - name: unwired
     runner: forge://generic-test-runner
     spec:
       command: sh
-      args: ["hack/unwired.sh"]
+      args:
+        - hack/unwired.sh
 
   - name: architecture
     runner: forge://generic-test-runner
     spec:
       command: sh
-      args: ["hack/architecture.sh"]
+      args:
+        - hack/architecture.sh
 
   - name: engine-docs
     runner: forge://generic-test-runner
     spec:
       command: sh
-      args: ["hack/engine-docs.sh"]
+      args:
+        - hack/engine-docs.sh
 
   - name: docs
     runner: forge://generic-test-runner
     spec:
       command: sh
-      args: ["hack/docs-check.sh"]
+      args:
+        - hack/docs-check.sh
 
   - name: unit
     runner: forge://go-test
 
-  # The same tests as somebody who cannot write to /. Three times now a unit
-  # test named an absolute path, passed here as root, and failed on a
-  # colleague's machine. A grep cannot tell a literal handed to a mock from
-  # the same literal handed to real code; this can.
   - name: unit-nonroot
     runner: forge://generic-test-runner
     spec:
       command: sh
-      args: ["hack/unit-nonroot.sh"]
+      args:
+        - hack/unit-nonroot.sh
 
   - name: integration
     runner: forge://go-test
     spec:
-      tags: [integration]
-      packages: [./test/integration/...]
+      tags:
+        - integration
+      packages:
+        - ./test/integration/...
 
   - name: e2e
     runner: forge://go-test
     spec:
-      tags: [e2e]
-      packages: [./test/e2e/...]
+      tags:
+        - e2e
+      packages:
+        - ./test/e2e/...
       timeout: "15m"
 
   - name: coverage
     runner: forge://generic-test-runner
     spec:
       command: sh
-      args: ["hack/coverage.sh", "95"]
+      args:
+        - hack/coverage.sh
+        - "95"
 
-# forge-factory's go.mod is rendered by the factory like every member's, and
-# it still has to build from a lone checkout: the standalone stage proves it.
-
-  # Generated code is committed and read straight from the repo, and nothing
-  # checked it against its source: the release gates on a -dirty revision, but
-  # that revision is measured before any stage runs, so what a build
-  # regenerates is invisible to it.
   - name: generated
     runner: forge://generic-test-runner
     spec:
       command: sh
-      args: ["hack/generated-check.sh"]
+      args:
+        - hack/generated-check.sh
+
 factory:
   module: github.com/alexandremahdhaoui/forge-factory
   goVersion: "1.26.5"
