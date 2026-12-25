@@ -17,10 +17,19 @@ func NewMockRunner(t interface {
 	mock.TestingT
 	Cleanup(func())
 }) *MockRunner {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
 	mock := &MockRunner{}
 	mock.Mock.Test(t)
 
-	t.Cleanup(func() { mock.AssertExpectations(t) })
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
 
 	return mock
 }
@@ -148,22 +157,22 @@ func (_e *MockRunner_Expecter) Run(ctx any, dir any, name any, args ...any) *Moc
 }
 
 func (_c *MockRunner_Run_Call) Run(run func(ctx context.Context, dir string, name string, args ...string)) *MockRunner_Run_Call {
-	_c.Call.Run(func(args mock.Arguments) {
+	_c.Call.Run(func(args1 mock.Arguments) {
 		var arg0 context.Context
-		if args[0] != nil {
-			arg0 = args[0].(context.Context)
+		if args1[0] != nil {
+			arg0 = args1[0].(context.Context)
 		}
 		var arg1 string
-		if args[1] != nil {
-			arg1 = args[1].(string)
+		if args1[1] != nil {
+			arg1 = args1[1].(string)
 		}
 		var arg2 string
-		if args[2] != nil {
-			arg2 = args[2].(string)
+		if args1[2] != nil {
+			arg2 = args1[2].(string)
 		}
 		var arg3 []string
-		variadicArgs := make([]string, len(args)-3)
-		for i, a := range args[3:] {
+		variadicArgs := make([]string, len(args1)-3)
+		for i, a := range args1[3:] {
 			if a != nil {
 				variadicArgs[i] = a.(string)
 			}
@@ -240,26 +249,26 @@ func (_e *MockRunner_Expecter) RunAttached(ctx any, dir any, env any, name any, 
 }
 
 func (_c *MockRunner_RunAttached_Call) Run(run func(ctx context.Context, dir string, env map[string]string, name string, args ...string)) *MockRunner_RunAttached_Call {
-	_c.Call.Run(func(args mock.Arguments) {
+	_c.Call.Run(func(args1 mock.Arguments) {
 		var arg0 context.Context
-		if args[0] != nil {
-			arg0 = args[0].(context.Context)
+		if args1[0] != nil {
+			arg0 = args1[0].(context.Context)
 		}
 		var arg1 string
-		if args[1] != nil {
-			arg1 = args[1].(string)
+		if args1[1] != nil {
+			arg1 = args1[1].(string)
 		}
 		var arg2 map[string]string
-		if args[2] != nil {
-			arg2 = args[2].(map[string]string)
+		if args1[2] != nil {
+			arg2 = args1[2].(map[string]string)
 		}
 		var arg3 string
-		if args[3] != nil {
-			arg3 = args[3].(string)
+		if args1[3] != nil {
+			arg3 = args1[3].(string)
 		}
 		var arg4 []string
-		variadicArgs := make([]string, len(args)-4)
-		for i, a := range args[4:] {
+		variadicArgs := make([]string, len(args1)-4)
+		for i, a := range args1[4:] {
 			if a != nil {
 				variadicArgs[i] = a.(string)
 			}
@@ -337,26 +346,26 @@ func (_e *MockRunner_Expecter) RunEnv(ctx any, dir any, env any, name any, args 
 }
 
 func (_c *MockRunner_RunEnv_Call) Run(run func(ctx context.Context, dir string, env map[string]string, name string, args ...string)) *MockRunner_RunEnv_Call {
-	_c.Call.Run(func(args mock.Arguments) {
+	_c.Call.Run(func(args1 mock.Arguments) {
 		var arg0 context.Context
-		if args[0] != nil {
-			arg0 = args[0].(context.Context)
+		if args1[0] != nil {
+			arg0 = args1[0].(context.Context)
 		}
 		var arg1 string
-		if args[1] != nil {
-			arg1 = args[1].(string)
+		if args1[1] != nil {
+			arg1 = args1[1].(string)
 		}
 		var arg2 map[string]string
-		if args[2] != nil {
-			arg2 = args[2].(map[string]string)
+		if args1[2] != nil {
+			arg2 = args1[2].(map[string]string)
 		}
 		var arg3 string
-		if args[3] != nil {
-			arg3 = args[3].(string)
+		if args1[3] != nil {
+			arg3 = args1[3].(string)
 		}
 		var arg4 []string
-		variadicArgs := make([]string, len(args)-4)
-		for i, a := range args[4:] {
+		variadicArgs := make([]string, len(args1)-4)
+		for i, a := range args1[4:] {
 			if a != nil {
 				variadicArgs[i] = a.(string)
 			}
