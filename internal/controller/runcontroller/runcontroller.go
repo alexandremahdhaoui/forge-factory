@@ -16,6 +16,8 @@ package runcontroller
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,6 +36,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/gitadapter"
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/lockadapter"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/synccontroller"
+	"github.com/alexandremahdhaoui/forge-factory/internal/util/address"
 	"github.com/alexandremahdhaoui/forge-factory/pkg/config"
 )
 
@@ -391,7 +394,7 @@ func (c *Controller) materialiseRemote(
 	}
 
 	root := filepath.Join(req.CacheDir, "run",
-		sanitize(module)+"@"+shortSha(repoSha)+"+"+sanitize(factoryURL)+"@"+shortSha(factorySha))
+		fittingName(sanitize(module)+"@"+shortSha(repoSha)+"+"+sanitize(factoryURL)+"@"+shortSha(factorySha)))
 	repoDir := filepath.Join(root, member.Name)
 
 	if code, err := func() (int, error) {
@@ -492,9 +495,9 @@ func warmTupleKey(req Request) string {
 		name = req.Name
 	}
 
-	return sanitize(module) + "@" + shortSha(rev) +
+	return fittingName(sanitize(module) + "@" + shortSha(rev) +
 		"+" + sanitize(name) +
-		"+" + sanitize(factoryURL) + "@" + shortSha(factoryRev)
+		"+" + sanitize(factoryURL) + "@" + shortSha(factoryRev))
 }
 
 func isFullSha(s string) bool {
@@ -636,7 +639,7 @@ func (c *Controller) materialiseAndExec(
 	}
 
 	root := filepath.Join(req.CacheDir, "run",
-		"local-"+sanitize(repoRoot)+"+"+sanitize(factoryURL)+"@"+shortSha(factorySha))
+		fittingName("local-"+sanitize(repoRoot)+"+"+sanitize(factoryURL)+"@"+shortSha(factorySha)))
 
 	release, err := c.lock.Lock(root)
 	if err != nil {
@@ -858,7 +861,7 @@ func (c *Controller) factoryAt(ctx context.Context, cacheDir, url, rev string) (
 }
 
 func (c *Controller) cloneOrFetch(ctx context.Context, cacheDir, url string) (string, error) {
-	dir := filepath.Join(cacheDir, "git", sanitize(url))
+	dir := mirrorOf(cacheDir, url)
 
 	release, err := c.lock.Lock(dir)
 	if err != nil {
@@ -1088,7 +1091,35 @@ func moduleToURL(module string) string {
 func sanitize(s string) string {
 	replacer := strings.NewReplacer("/", "-", ":", "-", "@", "-", ".", "-", "~", "-")
 
-	return replacer.Replace(s)
+	shown := address.WithoutLogin(s)
+	if shown == s {
+		return replacer.Replace(s)
+	}
+
+	return replacer.Replace(shown) + "-" + digest(s)
+}
+
+const (
+	longestName  = 250
+	readablePart = 100
+)
+
+func fittingName(name string) string {
+	if len(name) <= longestName {
+		return name
+	}
+
+	return name[:readablePart] + "-" + digest(name)
+}
+
+func digest(text string) string {
+	sum := sha256.Sum256([]byte(text))
+
+	return hex.EncodeToString(sum[:])
+}
+
+func mirrorOf(cacheDir, url string) string {
+	return filepath.Join(cacheDir, "git", fittingName(sanitize(url)))
 }
 
 func shortSha(sha string) string {
@@ -1134,7 +1165,7 @@ func (c *Controller) Bootstrap(ctx context.Context, req BootstrapRequest) (confi
 
 	c.say(req.Quiet, "bootstrap: %s at %s into %s", url, shortSha(sha), root)
 
-	clone := filepath.Join(req.CacheDir, "git", sanitize(url))
+	clone := mirrorOf(req.CacheDir, url)
 
 	record, err := synccontroller.ReadRecord(c.fs, root)
 	if err != nil {
