@@ -23,7 +23,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"path"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -424,23 +423,14 @@ type Module struct {
 }
 
 func (c *Controller) enginesOf(members []config.Repo, root string) ([]registrytypes.Engine, error) {
-	var engines []registrytypes.Engine
-
+	names := make([]string, 0, len(members))
 	for _, member := range members {
-		declared, err := engineregistry.DeclaredEngines(func(name string) ([]byte, error) {
-			return c.fs.ReadFile(filepath.Join(root, member.Name, filepath.FromSlash(name)))
-		})
-		if err != nil {
-			return nil, fmt.Errorf("listing the engines of %s: %w", member.Name, err)
-		}
-
-		for _, engine := range declared {
-			engine.Directory = path.Join(member.Name, engine.Directory)
-			engines = append(engines, engine)
-		}
+		names = append(names, member.Name)
 	}
 
-	return engines, nil
+	return engineregistry.EnginesOfMembers(names, func(name string) ([]byte, error) {
+		return c.fs.ReadFile(filepath.Join(root, filepath.FromSlash(name)))
+	})
 }
 
 func RenderEngines(engines []config.Engine, modules []Module, members []registrytypes.Engine) []byte {
