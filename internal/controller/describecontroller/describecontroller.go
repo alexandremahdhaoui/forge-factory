@@ -17,6 +17,7 @@ package describecontroller
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/alexandremahdhaoui/forge-factory/internal/types/runtimetypes"
 )
@@ -55,6 +56,18 @@ var goArtifacts = map[string]map[string]runtimetypes.Artifact{
 		"linux/arm64": {
 			URL:    "https://proxy.golang.org/golang.org/toolchain/@v/v0.0.1-go1.26.5.linux-arm64.zip",
 			SHA256: "3cfc9c4e6df7487d753692a704ac81e25fc07b0be4cd02d59c2f9884c1d114cf",
+			Unpack: "zip", Strip: 2,
+		},
+	},
+	"1.27.5": {
+		"linux/amd64": {
+			URL:    "https://proxy.golang.org/golang.org/toolchain/@v/v0.0.1-go1.27.5.linux-amd64.zip",
+			SHA256: "4759eb3a2fe575e774414e1d470f4ba6306dabcd41721064d788ef09836a1476",
+			Unpack: "zip", Strip: 2,
+		},
+		"linux/arm64": {
+			URL:    "https://proxy.golang.org/golang.org/toolchain/@v/v0.0.1-go1.27.5.linux-arm64.zip",
+			SHA256: "925e6c32e83fc4081e5728484cfb43feefb530e39d38ee355a9753dba7d0993e",
 			Unpack: "zip", Strip: 2,
 		},
 	},
@@ -110,6 +123,18 @@ var rustArtifacts = map[string]map[string]rustBuild{
 			triple: "aarch64-unknown-linux-gnu",
 		},
 	},
+	"1.101.0": {
+		"linux/amd64": {
+			url:    "https://static.rust-lang.org/dist/2026-12-24/rust-1.101.0-x86_64-unknown-linux-gnu.tar.gz",
+			sha:    "1b475e3379079ae73240afe6dac0bef2c2319a8d999cd5a8f7eea708b59168fd",
+			triple: "x86_64-unknown-linux-gnu",
+		},
+		"linux/arm64": {
+			url:    "https://static.rust-lang.org/dist/2026-12-24/rust-1.101.0-aarch64-unknown-linux-gnu.tar.gz",
+			sha:    "d0f91aacd377d8f16d4b8eb6bb22e82bba763ac55764bcce113c94c10704e4f7",
+			triple: "aarch64-unknown-linux-gnu",
+		},
+	},
 }
 
 var rustStdArtifacts = map[string]map[string]rustBuild{
@@ -144,6 +169,23 @@ var rustStdArtifacts = map[string]map[string]rustBuild{
 		"x86_64-pc-windows-gnu": {
 			url:    "https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-x86_64-pc-windows-gnu.tar.gz",
 			sha:    "6546651238a3ac092b763511be524ca6eda6103e5d47342416923be1b3ce837c",
+			triple: "x86_64-pc-windows-gnu",
+		},
+	},
+	"1.101.0": {
+		"x86_64-unknown-linux-gnu": {
+			url:    "https://static.rust-lang.org/dist/2026-12-24/rust-std-1.101.0-x86_64-unknown-linux-gnu.tar.gz",
+			sha:    "fe004d41e7f51c02ab140c5f1e0ce0fbed7a35d616a5161db7d412411ac8e639",
+			triple: "x86_64-unknown-linux-gnu",
+		},
+		"aarch64-unknown-linux-gnu": {
+			url:    "https://static.rust-lang.org/dist/2026-12-24/rust-std-1.101.0-aarch64-unknown-linux-gnu.tar.gz",
+			sha:    "d6bdb326c46870974f3fdadc990a6ee6aeba72214a9c640d9a4b1025a5f8d9ee",
+			triple: "aarch64-unknown-linux-gnu",
+		},
+		"x86_64-pc-windows-gnu": {
+			url:    "https://static.rust-lang.org/dist/2026-12-24/rust-std-1.101.0-x86_64-pc-windows-gnu.tar.gz",
+			sha:    "ad659fcd7efa25f0507ecc1c41333c515760a2231d4d81330dd682ecf3135e4e",
 			triple: "x86_64-pc-windows-gnu",
 		},
 	},
@@ -219,6 +261,18 @@ var pythonArtifacts = map[string]map[string]runtimetypes.Artifact{
 			Unpack: "tar-gz", Strip: 1,
 		},
 	},
+	"3.14.11": {
+		"linux/amd64": {
+			URL:    "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.14.11%2B20261215-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz",
+			SHA256: "af8720bd1e0d71d84f3da6cbf0d8ac93fc1bc381e868f173c880a3f134bd0b19",
+			Unpack: "tar-gz", Strip: 1,
+		},
+		"linux/arm64": {
+			URL:    "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.14.11%2B20261215-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz",
+			SHA256: "0d5e1d3b73331d78d11d2d8653f20fb6efb1ac2fac62845cd7fdd87dc2da2758",
+			Unpack: "tar-gz", Strip: 1,
+		},
+	},
 }
 
 func (Python) Describe(in runtimetypes.Input) (runtimetypes.Description, error) {
@@ -227,11 +281,13 @@ func (Python) Describe(in runtimetypes.Input) (runtimetypes.Description, error) 
 		return runtimetypes.Description{}, err
 	}
 
+	minor := in.Version[:strings.LastIndex(in.Version, ".")]
+
 	return runtimetypes.Description{
 		Runtime:   in.Runtime,
 		Version:   in.Version,
 		Artifacts: []runtimetypes.Artifact{artifact},
-		Bins:      []string{"bin/python3", "bin/python3.13", "bin/pip3"},
+		Bins:      []string{"bin/python3", "bin/python" + minor, "bin/pip3"},
 	}, nil
 }
 
@@ -249,6 +305,18 @@ var nodeArtifacts = map[string]map[string]runtimetypes.Artifact{
 		"linux/arm64": {
 			URL:    "https://nodejs.org/dist/v22.22.2/node-v22.22.2-linux-arm64.tar.gz",
 			SHA256: "b2f3a96f31486bfc365192ad65ced14833ad2a3c2e1bcefec4846902f264fa28",
+			Unpack: "tar-gz", Strip: 1,
+		},
+	},
+	"26.15.1": {
+		"linux/amd64": {
+			URL:    "https://nodejs.org/dist/v26.15.1/node-v26.15.1-linux-x64.tar.gz",
+			SHA256: "1866b4e5a0116e006cdffd40c32980429760613406df18fa5e8900efd0a662cd",
+			Unpack: "tar-gz", Strip: 1,
+		},
+		"linux/arm64": {
+			URL:    "https://nodejs.org/dist/v26.15.1/node-v26.15.1-linux-arm64.tar.gz",
+			SHA256: "445cbe20f8dd106dabd470c81bcb0f7758684dac81dc2b68dffcb8af6de927b5",
 			Unpack: "tar-gz", Strip: 1,
 		},
 	},

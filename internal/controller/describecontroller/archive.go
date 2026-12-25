@@ -16,16 +16,8 @@ package describecontroller
 
 import "github.com/alexandremahdhaoui/forge-factory/internal/types/runtimetypes"
 
-// Archive describes runtimes that are plain archives or single binaries
-// with no language engine of their own - a JRE, a standalone package
-// manager, a generator jar. One generic provider, registered under one
-// alias per runtime, so adding such a runtime is a table row rather than an
-// engine.
 type Archive struct{}
 
-// archiveEntry is one (runtime, version) the provider knows: its artifacts
-// per platform plus what it exposes. The "any" platform key serves an
-// architecture-independent artifact, like a jar.
 type archiveEntry struct {
 	artifacts map[string]runtimetypes.Artifact
 	bins      []string
@@ -53,6 +45,23 @@ var archiveTable = map[string]map[string]archiveEntry{
 			env:      map[string]string{"JAVA_HOME": "{prefix}"},
 			provides: []string{"jre"},
 		},
+		"21.0.13.1+2": {
+			artifacts: map[string]runtimetypes.Artifact{
+				"linux/amd64": {
+					URL:    "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jre_x64_linux_hotspot_21.0.13.1_2.tar.gz",
+					SHA256: "18f44fab9065217f3ba61d0eef8a7b5f3c3713aa7293001b0d4ac10ede3850f0",
+					Unpack: "tar-gz", Strip: 1,
+				},
+				"linux/arm64": {
+					URL:    "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jre_aarch64_linux_hotspot_21.0.13.1_2.tar.gz",
+					SHA256: "52bc58323d9266538a6361a3cf8365fc1186dd9510d7f33f623681c4aabb7e72",
+					Unpack: "tar-gz", Strip: 1,
+				},
+			},
+			bins:     []string{"bin/java"},
+			env:      map[string]string{"JAVA_HOME": "{prefix}"},
+			provides: []string{"jre"},
+		},
 	},
 	"pnpm": {
 		"10.33.0": {
@@ -61,15 +70,28 @@ var archiveTable = map[string]map[string]archiveEntry{
 					URL:    "https://github.com/pnpm/pnpm/releases/download/v10.33.0/pnpm-linux-x64",
 					SHA256: "8d4e8f7d778e8ac482022e2577011706a872542f6f6f233e795a4d9f978ea8b5",
 					Unpack: "file",
-					// A file artifact with an at-only pick is renamed: the
-					// release asset is pnpm-linux-x64, the binary is pnpm.
-					Picks: []runtimetypes.Pick{{At: "pnpm"}},
+					Picks:  []runtimetypes.Pick{{At: "pnpm"}},
 				},
 				"linux/arm64": {
 					URL:    "https://github.com/pnpm/pnpm/releases/download/v10.33.0/pnpm-linux-arm64",
 					SHA256: "06755ad2817548b84317d857d5c8003dc6e9e28416a3ea7467256c49ab400d48",
 					Unpack: "file",
 					Picks:  []runtimetypes.Pick{{At: "pnpm"}},
+				},
+			},
+			bins: []string{"pnpm"},
+		},
+		"12.30.1": {
+			artifacts: map[string]runtimetypes.Artifact{
+				"linux/amd64": {
+					URL:    "https://github.com/pnpm/pnpm/releases/download/v12.30.1/pnpm-linux-x64.tar.gz",
+					SHA256: "49bb526fbc273538be733746d044ac016f20b12c74bf57dd35f5296c433ca2c2",
+					Unpack: "tar-gz",
+				},
+				"linux/arm64": {
+					URL:    "https://github.com/pnpm/pnpm/releases/download/v12.30.1/pnpm-linux-arm64.tar.gz",
+					SHA256: "678a1e17b3c7e2c47222b6b0c64e461bac9aa5a392c093fe86842591a9c48322",
+					Unpack: "tar-gz",
 				},
 			},
 			bins: []string{"pnpm"},
@@ -91,6 +113,21 @@ var archiveTable = map[string]map[string]archiveEntry{
 			},
 			bins: []string{"uv", "uvx"},
 		},
+		"0.14.0": {
+			artifacts: map[string]runtimetypes.Artifact{
+				"linux/amd64": {
+					URL:    "https://github.com/astral-sh/uv/releases/download/0.14.0/uv-x86_64-unknown-linux-gnu.tar.gz",
+					SHA256: "5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9",
+					Unpack: "tar-gz", Strip: 1,
+				},
+				"linux/arm64": {
+					URL:    "https://github.com/astral-sh/uv/releases/download/0.14.0/uv-aarch64-unknown-linux-gnu.tar.gz",
+					SHA256: "8c02faed8eca1fba99194a9ee56c4795ff78d894bb28559cc2898257d7a88fef",
+					Unpack: "tar-gz", Strip: 1,
+				},
+			},
+			bins: []string{"uv", "uvx"},
+		},
 	},
 	"bun": {
 		"1.3.14": {
@@ -103,6 +140,21 @@ var archiveTable = map[string]map[string]archiveEntry{
 				"linux/arm64": {
 					URL:    "https://github.com/oven-sh/bun/releases/download/bun-v1.3.14/bun-linux-aarch64.zip",
 					SHA256: "a27ffb63a8310375836e0d6f668ae17fa8d8d18b88c37c821c65331973a19a3b",
+					Unpack: "zip", Strip: 1,
+				},
+			},
+			bins: []string{"bun"},
+		},
+		"1.5.0": {
+			artifacts: map[string]runtimetypes.Artifact{
+				"linux/amd64": {
+					URL:    "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64.zip",
+					SHA256: "a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e",
+					Unpack: "zip", Strip: 1,
+				},
+				"linux/arm64": {
+					URL:    "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-aarch64.zip",
+					SHA256: "24f0230bcb70747cf48920197a22ba4e057d67636381a3a764b6a77f7062f159",
 					Unpack: "zip", Strip: 1,
 				},
 			},
@@ -145,9 +197,6 @@ var archiveTable = map[string]map[string]archiveEntry{
 	},
 }
 
-// Describe answers the table's entry for one build. A file artifact with no
-// picks lands under the prefix named after the URL's base name, which is
-// what the env template above points at.
 func (Archive) Describe(in runtimetypes.Input) (runtimetypes.Description, error) {
 	versions, ok := archiveTable[in.Runtime]
 	if !ok {
