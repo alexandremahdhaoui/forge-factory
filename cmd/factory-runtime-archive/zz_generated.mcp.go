@@ -25,7 +25,6 @@ import (
 	"github.com/alexandremahdhaoui/forge/pkg/engineframework"
 	"github.com/alexandremahdhaoui/forge/pkg/mcpserver"
 	"github.com/alexandremahdhaoui/forge/pkg/mcptypes"
-	"github.com/alexandremahdhaoui/forge/pkg/mcputil"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -58,10 +57,11 @@ func SetupMCPServer(name string, version string, handlers Handlers) (*mcpserver.
 		Description: "Answer the runtime's artifacts, layout, env and prerequisites from the engine's table. Pure data.",
 	}, wrapDescribe(handlers.Describe))
 
-	mcpserver.RegisterTool(server, &mcp.Tool{
-		Name:        "config-validate",
-		Description: fmt.Sprintf("Validate %s engine-specific spec configuration.", name),
-	}, handleConfigValidate)
+	engineframework.RegisterDescriptionTools(server, engineframework.Description{
+		Name:     name,
+		Kind:     "mcp-server",
+		Document: openAPIDocument,
+	})
 
 	return server, nil
 }
@@ -511,26 +511,4 @@ components:
 
 func ValidateMap(spec map[string]interface{}) *mcptypes.ConfigValidateOutput {
 	return engineframework.ValidateSpec(openAPIDocument, spec)
-}
-
-func handleConfigValidate(
-	_ context.Context,
-	_ *mcp.CallToolRequest,
-	input mcptypes.ConfigValidateInput,
-) (*mcp.CallToolResult, any, error) {
-	output := ValidateMap(input.Spec)
-	output.Kind = "mcp-server"
-
-	if output.Valid {
-		result, artifact := mcputil.SuccessResultWithArtifact("Configuration is valid", output)
-
-		return result, artifact, nil
-	}
-
-	result, artifact := mcputil.SuccessResultWithArtifact(
-		fmt.Sprintf("Configuration validation failed with %d error(s)", len(output.Errors)),
-		output,
-	)
-
-	return result, artifact, nil
 }
