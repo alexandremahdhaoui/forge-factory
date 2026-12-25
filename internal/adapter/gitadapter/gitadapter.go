@@ -23,6 +23,7 @@ import (
 	"strings"
 
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/execadapter"
+	"github.com/alexandremahdhaoui/forge-factory/internal/util/address"
 )
 
 type Git interface {
@@ -59,12 +60,19 @@ func New(runner execadapter.Runner) *CLI {
 
 func (g *CLI) run(ctx context.Context, dir, what string, args ...string) (execadapter.Result, error) {
 	res, err := g.runner.Run(ctx, dir, "git", args...)
+	answer := strings.TrimSpace(res.Stderr)
+
+	for _, arg := range args {
+		what = address.TextWithoutLogin(what, arg)
+		answer = address.TextWithoutLogin(answer, arg)
+	}
+
 	if err != nil {
 		return res, fmt.Errorf("%s: %w", what, err)
 	}
 
 	if res.ExitCode != 0 {
-		return res, fmt.Errorf("%s: git exited %d: %s", what, res.ExitCode, strings.TrimSpace(res.Stderr))
+		return res, fmt.Errorf("%s: git exited %d: %s", what, res.ExitCode, answer)
 	}
 
 	return res, nil
@@ -133,7 +141,7 @@ func (g *CLI) RemoteSHA(ctx context.Context, url, ref string) (string, error) {
 
 	fields := strings.Fields(res.Stdout)
 	if len(fields) == 0 {
-		return "", fmt.Errorf("reading %s of %s: no such ref", ref, url)
+		return "", fmt.Errorf("reading %s of %s: no such ref", ref, address.WithoutLogin(url))
 	}
 
 	return fields[0], nil

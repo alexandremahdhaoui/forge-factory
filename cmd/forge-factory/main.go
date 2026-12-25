@@ -39,6 +39,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/synccontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/toolingcontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/driver/clidriver"
+	"github.com/alexandremahdhaoui/forge-factory/internal/util/address"
 	"github.com/alexandremahdhaoui/forge/pkg/engineversion"
 )
 
@@ -51,7 +52,7 @@ func main() {
 			os.Exit(2)
 		}
 
-		fmt.Fprintf(os.Stderr, "forge-factory: %v\n", err)
+		fmt.Fprintf(address.Printer{To: os.Stderr, Typed: address.TypedIn(os.Args[1:])}, "forge-factory: %v\n", err)
 		os.Exit(1)
 	}
 }
@@ -60,6 +61,8 @@ func run(ctx context.Context, args []string) error {
 	if wd, err := os.Getwd(); err == nil {
 		ensureWorkspaceBin(wd)
 	}
+
+	typed := address.TypedIn(args)
 
 	fs := fsadapter.New()
 	git := gitadapter.New(execadapter.New())
@@ -73,7 +76,7 @@ func run(ctx context.Context, args []string) error {
 	copies := copiescontroller.New(fs)
 
 	driver := clidriver.New(
-		os.Stdout,
+		address.Printer{To: os.Stdout, Typed: typed},
 		fs,
 		clone,
 		addcontroller.New(clone, copies),
@@ -81,7 +84,7 @@ func run(ctx context.Context, args []string) error {
 		sync,
 		revisioncontroller.New(caller, fs, git),
 		statuscontroller.New(fs, git),
-		runcontroller.New(fs, git, execadapter.New(), sync, lockadapter.New(), os.Stderr),
+		runcontroller.New(fs, git, execadapter.New(), sync, lockadapter.New(), address.Printer{To: os.Stderr, Typed: typed}),
 		toolingcontroller.New(fs, execadapter.New(), lockadapter.New()),
 		runtimecontroller.New(caller, fs, lockadapter.New()),
 		os.Exit,
