@@ -12,14 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package installcontroller materializes fetched archives into one prefix.
-// It is the INSTALLED arrow of the runtime lifecycle, and its contract is
-// containment: everything it writes lands under the prefix it was given,
-// and a path that would escape refuses the whole install.
-//
-// It understands exactly the formats the pinned distributions publish -
-// tar, tar-gz, zip and a bare file - with strip and picks applied as the
-// description declares. Nothing here knows what a runtime is.
 package installcontroller
 
 import (
@@ -39,11 +31,11 @@ import (
 	"github.com/alexandremahdhaoui/forge-factory/internal/util/address"
 )
 
-// ErrEscape means an archive entry or a pick would write outside the
-// prefix. That is an attack shape, not a layout choice.
-var ErrEscape = errors.New("a path escapes the install prefix")
+var (
+	ErrEscape     = errors.New("a path escapes the install prefix")
+	ErrLinkTarget = errors.New("the target is not a regular file that this archive laid out before the link")
+)
 
-// Fetched pairs an artifact with the local path its verified bytes sit at.
 type Fetched struct {
 	Artifact runtimetypes.Artifact
 	Path     string
@@ -53,9 +45,6 @@ type Controller struct{}
 
 func New() *Controller { return &Controller{} }
 
-// Install lays every archive out under prefix and answers the top-level
-// entries it created, sorted-free and prefix-relative for the caller to
-// report.
 func (c *Controller) Install(archives []Fetched, prefix string) ([]string, error) {
 	cleanPrefix, err := filepath.Abs(prefix)
 	if err != nil {
@@ -89,8 +78,6 @@ func (c *Controller) one(a Fetched, prefix string) ([]string, error) {
 	}
 }
 
-// file writes a single executable. An at-only pick renames it; otherwise it
-// keeps the url's base name.
 func (c *Controller) file(a Fetched, prefix string) ([]string, error) {
 	name := path.Base(a.Artifact.URL)
 	if len(a.Artifact.Picks) == 1 && a.Artifact.Picks[0].From == "" && a.Artifact.Picks[0].At != "" {
@@ -242,12 +229,6 @@ func (c *Controller) tar(a Fetched, prefix string) ([]string, error) {
 			}
 
 		case tar.TypeSymlink:
-			// A link target is resolved relative to the link, so an
-			// absolute target or one climbing out of the prefix escapes
-			// containment exactly like a path would. The judgement is on
-			// where the target RESOLVES, not on its shape: the JRE ships
-			// links from legal/jdk.localedata to ../java.base, and each link
-			// climbs one directory and stays squarely inside the prefix.
 			target := hdr.Linkname
 			if filepath.IsAbs(target) {
 				return nil, fmt.Errorf("%w: symlink %s -> %s", ErrEscape, rel, target)
@@ -268,6 +249,11 @@ func (c *Controller) tar(a Fetched, prefix string) ([]string, error) {
 				return nil, err
 			}
 
+		case tar.TypeLink:
+			if err := hardLink(a.Artifact, prefix, hdr.Linkname, dest); err != nil {
+				return nil, fmt.Errorf("laying out the hard link %s -> %s: %w", rel, hdr.Linkname, err)
+			}
+
 		case tar.TypeXGlobalHeader:
 			continue
 
@@ -281,8 +267,37 @@ func (c *Controller) tar(a Fetched, prefix string) ([]string, error) {
 	return keys(laid), nil
 }
 
-// route strips and picks one entry path, answering where it lands relative
-// to the prefix and whether it lands at all.
+func hardLink(a runtimetypes.Artifact, prefix, linkname, dest string) error {
+	rel, ok := route(linkname, a)
+	if !ok {
+		return ErrLinkTarget
+	}
+
+	target, err := contained(prefix, rel)
+	if err != nil {
+		return err
+	}
+
+	info, err := os.Lstat(target)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrLinkTarget, err)
+	}
+
+	if !info.Mode().IsRegular() {
+		return ErrLinkTarget
+	}
+
+	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+		return err
+	}
+
+	if err := os.Remove(dest); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+
+	return os.Link(target, dest)
+}
+
 func route(name string, a runtimetypes.Artifact) (string, bool) {
 	clean := path.Clean(strings.TrimPrefix(name, "./"))
 	if clean == "." || clean == "/" {
@@ -321,7 +336,6 @@ func route(name string, a runtimetypes.Artifact) (string, bool) {
 	return "", false
 }
 
-// contained joins rel under prefix and refuses anything that climbs out.
 func contained(prefix, rel string) (string, error) {
 	clean := filepath.Clean(filepath.FromSlash(rel))
 	if filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {

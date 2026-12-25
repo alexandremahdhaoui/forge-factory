@@ -50,6 +50,14 @@ func TestEveryDescriberAnswersBothLinuxPlatforms(t *testing.T) {
 			Runtime: "openapi-generator", Version: "7.19.0",
 		}},
 		{"cargo-deny", describecontroller.Archive{}, runtimetypes.Input{Runtime: "cargo-deny", Version: "0.20.2"}},
+		{"newer go", describecontroller.Go{}, runtimetypes.Input{Runtime: "go", Version: "1.27.5"}},
+		{"newer rust", describecontroller.Rust{}, runtimetypes.Input{Runtime: "rust", Version: "1.101.0"}},
+		{"newer python", describecontroller.Python{}, runtimetypes.Input{Runtime: "python", Version: "3.14.11"}},
+		{"newer typescript", describecontroller.TypeScript{}, runtimetypes.Input{Runtime: "typescript", Version: "26.15.1"}},
+		{"newer jre", describecontroller.Archive{}, runtimetypes.Input{Runtime: "jre", Version: "21.0.13.1+2"}},
+		{"newer pnpm", describecontroller.Archive{}, runtimetypes.Input{Runtime: "pnpm", Version: "12.30.1"}},
+		{"newer uv", describecontroller.Archive{}, runtimetypes.Input{Runtime: "uv", Version: "0.14.0"}},
+		{"newer bun", describecontroller.Archive{}, runtimetypes.Input{Runtime: "bun", Version: "1.5.0"}},
 	}
 
 	for _, tc := range cases {
@@ -74,6 +82,17 @@ func TestEveryDescriberAnswersBothLinuxPlatforms(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestPythonExposesTheBinaryOfItsOwnMinorVersion(t *testing.T) {
+	t.Parallel()
+
+	for version, bin := range map[string]string{"3.13.7": "bin/python3.13", "3.14.11": "bin/python3.14"} {
+		out, err := describecontroller.Python{}.Describe(
+			runtimetypes.Input{Runtime: "python", Version: version, OS: "linux", Arch: "amd64"})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"bin/python3", bin, "bin/pip3"}, out.Bins)
 	}
 }
 
@@ -164,7 +183,7 @@ func TestRustPicksCarryTheTriple(t *testing.T) {
 func TestEveryRustVersionAnswersBothLinuxHostsAndTheWindowsTarget(t *testing.T) {
 	t.Parallel()
 
-	for _, version := range []string{"1.97.0", "1.99.1"} {
+	for _, version := range []string{"1.97.0", "1.99.1", "1.101.0"} {
 		for _, arch := range []string{"amd64", "arm64"} {
 			out, err := describecontroller.Rust{}.Describe(runtimetypes.Input{
 				Runtime: "rust", Version: version, OS: "linux", Arch: arch,
