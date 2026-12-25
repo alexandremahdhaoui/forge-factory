@@ -52,7 +52,7 @@ func main() {
 			os.Exit(2)
 		}
 
-		fmt.Fprintf(address.Printer{To: os.Stderr, Typed: address.TypedIn(os.Args[1:])}, "forge-factory: %v\n", err)
+		_, _ = fmt.Fprintf(address.Printer{To: os.Stderr, Typed: address.TypedIn(os.Args[1:])}, "forge-factory: %v\n", err)
 		os.Exit(1)
 	}
 }
