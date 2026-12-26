@@ -215,21 +215,17 @@ func (c *Controller) readIndex(source Fetcher) (registrytypes.Index, error) {
 		return registrytypes.Index{}, fmt.Errorf("fetching the distribution index: %w", err)
 	}
 
+	signature, err := source.Fetch(engineregistry.SignatureFile)
+	if err != nil {
+		return registrytypes.Index{}, fmt.Errorf("fetching the signature %s of the distribution: %w", engineregistry.SignatureFile, err)
+	}
+
 	known, err := c.keys()
 	if err != nil {
 		return registrytypes.Index{}, fmt.Errorf("checking the signature of the distribution: %w", err)
 	}
 
-	signatures := map[string][]byte{}
-
-	for _, file := range known.SignatureFiles() {
-		signatures[file], err = source.Fetch(file)
-		if err != nil {
-			return registrytypes.Index{}, fmt.Errorf("fetching the signature %s of the distribution: %w", file, err)
-		}
-	}
-
-	index, err := engineregistry.Open(raw, signatures, known)
+	index, err := engineregistry.Open(raw, signature, known)
 	if err != nil {
 		return registrytypes.Index{}, fmt.Errorf("reading the distribution index: %w", err)
 	}

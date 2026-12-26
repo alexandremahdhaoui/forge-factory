@@ -15,10 +15,11 @@
 package toolingcontroller_test
 
 import (
-	"crypto/ed25519"
+	"crypto"
 	"crypto/mldsa"
 	"errors"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -27,68 +28,51 @@ import (
 	"github.com/alexandremahdhaoui/forge/pkg/engineregistry"
 )
 
-var keyOfThePipeline = ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize))
-
-func secondKeyOfThePipeline() *mldsa.PrivateKey {
-	key, err := mldsa.NewPrivateKey(mldsa.MLDSA65(), make([]byte, mldsa.PrivateKeySize))
-	if err != nil {
-		panic(err)
-	}
-
-	return key
-}
+var keyOfThePipeline = sync.OnceValues(func() (*mldsa.PrivateKey, error) { return mldsa.GenerateKey(mldsa.MLDSA65()) })
 
 func knownKeys() (engineregistry.Keys, error) {
-	return engineregistry.Keys{
-		Ed25519: []ed25519.PublicKey{keyOfThePipeline.Public().(ed25519.PublicKey)},
-		MLDSA65: []*mldsa.PublicKey{secondKeyOfThePipeline().PublicKey()},
-	}, nil
+	key, err := keyOfThePipeline()
+
+	return engineregistry.Keys{key.Public()}, err
 }
 
-func signaturesOfThePipeline(index []byte) map[string][]byte {
-	second, err := secondKeyOfThePipeline().SignDeterministic(index, nil)
+func signatureOf(index []byte) ([]byte, error) {
+	key, err := keyOfThePipeline()
 	if err != nil {
-		panic(err)
+		return nil, err
 	}
 
-	return map[string][]byte{
-		engineregistry.SignatureFile:        ed25519.Sign(keyOfThePipeline, index),
-		engineregistry.SignatureFileMLDSA65: second,
-	}
+	return key.Sign(nil, index, crypto.Hash(0))
 }
 
-type sourceWithout struct {
-	mapSource
+type sourceWithoutSignature struct{ mapSource }
 
-	file string
-}
-
-func (s sourceWithout) Fetch(name string) ([]byte, error) {
-	if name == s.file {
+func (s sourceWithoutSignature) Fetch(name string) ([]byte, error) {
+	if name == engineregistry.SignatureFile {
 		return nil, errors.New("404 Not Found")
 	}
 
 	return s.mapSource.Fetch(name)
 }
 
-func TestSyncRefusesADistributionWhenOneOfTheTwoSignaturesProvesNothing(t *testing.T) {
+func TestSyncRefusesADistributionThatThePipelineDidNotSign(t *testing.T) {
 	t.Parallel()
 
 	proven := distribution(t, "abc123def456", map[string]string{"forge": "the-proven-binary"})
+	changed := distribution(t, "abc123def456", map[string]string{"forge": "another binary with a matching digest"})
+	signature, err := signatureOf(proven[engineregistry.IndexFile])
+	require.NoError(t, err)
 
-	for _, file := range []string{engineregistry.SignatureFile, engineregistry.SignatureFileMLDSA65} {
-		changed := distribution(t, "abc123def456", map[string]string{"forge": "another binary with a matching digest"})
-		changed[file] = signaturesOfThePipeline(proven[engineregistry.IndexFile])[file]
+	changed[engineregistry.SignatureFile] = signature
 
-		for want, source := range map[string]toolingcontroller.Fetcher{
-			"nothing proves the content of the registry, because its signature " + file + " is wrong": changed,
-			"fetching the signature " + file + " of the distribution":                                 sourceWithout{proven, file},
-		} {
-			store := t.TempDir()
+	for want, source := range map[string]toolingcontroller.Fetcher{
+		"its signature fits no public key of this program. A newer release can have a newer key": changed,
+		"fetching the signature index.json.sig of the distribution":                              sourceWithoutSignature{proven},
+	} {
+		store := t.TempDir()
 
-			_, err := apply(t, toolingcontroller.Request{StoreDir: store, Source: source, Platform: "linux/amd64"})
-			require.ErrorContains(t, err, want)
-			require.NoDirExists(t, filepath.Join(store, "blobs"))
-		}
+		_, err := apply(t, toolingcontroller.Request{StoreDir: store, Source: source, Platform: "linux/amd64"})
+		require.ErrorContains(t, err, want)
+		require.NoDirExists(t, filepath.Join(store, "blobs"))
 	}
 }

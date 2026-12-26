@@ -37,8 +37,8 @@ type mapSource map[string][]byte
 
 func (m mapSource) Fetch(name string) ([]byte, error) {
 	data, ok := m[name]
-	if signature, signed := signaturesOfThePipeline(m["index.json"])[name]; !ok && signed {
-		return signature, nil
+	if !ok && name == "index.json.sig" {
+		return signatureOf(m["index.json"])
 	}
 
 	if !ok {
