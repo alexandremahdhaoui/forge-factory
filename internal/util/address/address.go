@@ -34,7 +34,7 @@ var (
 	schemeForm      = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*$`)
 	hostForm        = regexp.MustCompile(`^(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._-]*)(:[0-9]*)?$`)
 	completeHost    = regexp.MustCompile(`^(\[[0-9A-Fa-f:.]+\]|localhost|[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)+)(:[0-9]*)?$`)
-	addressesInText = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://[^\s"'<>]+`)
+	addressesInText = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://[^\s"'<>]*(["'<>]\S*@[^\s"'<>]*)?`)
 )
 
 type Remote string
@@ -89,7 +89,8 @@ func splitLogin(address string) (shown, before, after string) {
 		return address, "", ""
 	}
 
-	start := endOfLogin(rest)
+	isEngine := scheme == "" || scheme == "forge://" || scheme == "alias://"
+	start := endOfLogin(rest, isEngine)
 	before, kept := rest[:start], rest[start:]
 
 	if end := strings.IndexAny(kept, "?#"); end >= 0 && scheme != "alias://" {
@@ -111,9 +112,9 @@ func isLocalPath(address string) bool {
 		(strings.HasPrefix(address, "/") || strings.HasPrefix(address, "./") || strings.HasPrefix(address, "../"))
 }
 
-func endOfLogin(rest string) int {
+func endOfLogin(rest string, isEngine bool) int {
 	if remote, isGit := strings.CutPrefix(rest, userOfGit); isGit {
-		if end := endOfLogin(strings.Replace(remote, ":", "/", 1)); end > 0 {
+		if end := endOfLogin(strings.Replace(remote, ":", "/", 1), true); end > 0 {
 			return len(userOfGit) + end
 		}
 
@@ -135,7 +136,7 @@ func endOfLogin(rest string) int {
 		return 0
 	}
 
-	if !mayBeVersion(scope[:at], scope[at+1:]) {
+	if !mayBeVersion(scope[:at], scope[at+1:], isEngine) {
 		return at + 1
 	}
 
@@ -150,16 +151,19 @@ func endOfLogin(rest string) int {
 	return inner
 }
 
-func mayBeVersion(before, version string) bool {
+func mayBeVersion(before, version string, isEngine bool) bool {
 	host, _, hasPath := strings.Cut(before, "/")
 	start, _, hasSlash := strings.Cut(version, "/")
 	startsLikeAVersion := numberedVersion.MatchString(start) || !completeHost.MatchString(start)
+	isBehindARepository := hasPath && completeHost.MatchString(host[strings.LastIndex(host, "@")+1:])
 
 	switch {
 	case strings.Contains(version, ":"):
 		return false
 	case hasSlash:
-		return hasPath && startsLikeAVersion && completeHost.MatchString(host[strings.LastIndex(host, "@")+1:])
+		return isBehindARepository && startsLikeAVersion
+	case !isEngine:
+		return isBehindARepository
 	default:
 		return hasPath || startsLikeAVersion
 	}
