@@ -66,8 +66,8 @@ func TestSyncRefusesADistributionThatThePipelineDidNotSign(t *testing.T) {
 	changed[engineregistry.SignatureFile] = signature
 
 	for want, source := range map[string]toolingcontroller.Fetcher{
-		"its signature fits no public key of this program. A newer release can have a newer key": changed,
-		"fetching the signature index.json.sig of the distribution":                              sourceWithoutSignature{proven},
+		"its signature fits no public key of this program. For a newer release, install the newest forge": changed,
+		"fetching the signature index.json.sig of the distribution":                                       sourceWithoutSignature{proven},
 	} {
 		store := t.TempDir()
 
