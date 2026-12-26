@@ -57,14 +57,13 @@ The source is anywhere the release's assets are reachable: the release's
 own download URL
 (`https://github.com/<owner>/<repo>/releases/latest/download`), a directory
 someone copied them into, or an internal mirror. The pipeline signs
-`index.json` with an Ed25519 key, a common format for digital signatures.
+`index.json` with an ML-DSA-65 key. No known method lets a quantum computer
+forge such a signature. Older releases have a signature with an Ed25519 key.
 forge-factory checks the signature `index.json.sig` with the public keys of
 forge and refuses a source without a correct signature. Only a release after
 v0.59.0 has a signature, so an older release does not work as a source. The
 signature proves the author and not the age of a release. Your source therefore
 decides which signed release you get, and `sync` accepts an older one too.
-When forge also holds an ML-DSA-65 key, the source needs the second signature
-`index.json.mldsa65.sig` as well.
 Every byte is verified against the index before it lands; a tampered asset
 fails the whole apply with nothing written. A warm store downloads nothing.
 
