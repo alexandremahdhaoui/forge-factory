@@ -2,7 +2,7 @@
 
 Render TypeScript manifests from the workspace composition.
 
-> Full OpenAPI specification: [spec.openapi.yaml](../spec.openapi.yaml)
+> Full OpenAPI specification: [factory.v1.yaml](../../../api/factory.v1.yaml)
 
 ## Fields
 
