@@ -2,7 +2,7 @@
 
 Fetch one runtime artifact and verify its sha256. Source customization lives here.
 
-> Full OpenAPI specification: [spec.openapi.yaml](../spec.openapi.yaml)
+> Full OpenAPI specification: [factory.v1.yaml](../../../api/factory.v1.yaml)
 
 ## Fields
 
