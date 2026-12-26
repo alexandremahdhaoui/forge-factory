@@ -5,7 +5,7 @@ module github.com/alexandremahdhaoui/forge-factory
 go 1.27.5
 
 require (
-	github.com/alexandremahdhaoui/forge v0.60.1-0.20261226012148-887bec7c079f
+	github.com/alexandremahdhaoui/forge v0.62.1-0.20261226013012-668b40a738ac
 	github.com/alexandremahdhaoui/forge-register-spec v0.49.0
 	github.com/alexandremahdhaoui/forge-revision-spec v0.49.0
 	github.com/modelcontextprotocol/go-sdk v1.7.0
