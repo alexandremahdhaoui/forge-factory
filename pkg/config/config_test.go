@@ -94,6 +94,13 @@ func TestParseRefusesAKeyWithACapitalLetterAndASecondDocument(t *testing.T) {
 	require.ErrorContains(t, err, "the file holds 2 documents, keep only one")
 }
 
+func TestParseNamesTheMissingQuotesOfAVersion(t *testing.T) {
+	t.Parallel()
+
+	_, err := config.Parse([]byte("name: w\ndependencies:\n  python:\n    ruff: 1.10\n"))
+	require.ErrorContains(t, err, "forge-factory.yaml:4:11: dependencies.python.ruff: a dependency is a version in quotes or an object, add quotes to the version")
+}
+
 func TestParseRefusesSomethingThatIsNotYAML(t *testing.T) {
 	t.Parallel()
 

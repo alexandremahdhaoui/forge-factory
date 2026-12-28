@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -101,8 +102,11 @@ func (d DependencySpec) FromRegister() bool {
 }
 
 func (d *DependencySpec) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	if dec.PeekKind() == '"' {
+	switch dec.PeekKind() {
+	case jsontext.KindString:
 		return jsonv2.UnmarshalDecode(dec, &d.Version)
+	case jsontext.KindNumber:
+		return errors.New("a dependency is a version in quotes or an object, add quotes to the version")
 	}
 
 	type alias DependencySpec
