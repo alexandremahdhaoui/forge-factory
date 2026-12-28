@@ -31,9 +31,17 @@ import (
 	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/execadaptermock"
 )
 
-// goInstallFake plays go install: it writes the built binary into the
-// GOBIN the controller staged, which is exactly the contract the real
-// tool honours.
+func goRunner(t *testing.T) *execadaptermock.MockRunner {
+	t.Helper()
+
+	runner := execadaptermock.NewMockRunner(t)
+	runner.EXPECT().
+		RunEnv(mock.Anything, mock.Anything, map[string]string{"GOWORK": ""}, "go", "env", "GOVERSION", "GOTOOLCHAIN").
+		Return(execadapter.Result{Stdout: "go1.27.5\nauto\n"}, nil).Maybe()
+
+	return runner
+}
+
 func goInstallFake(t *testing.T, runner *execadaptermock.MockRunner, content string) {
 	t.Helper()
 
@@ -53,7 +61,7 @@ func TestProvisionBinariesBuildsIntoTheStoreAndLinks(t *testing.T) {
 
 	store := t.TempDir()
 	root := t.TempDir()
-	runner := execadaptermock.NewMockRunner(t)
+	runner := goRunner(t)
 	goInstallFake(t, runner, "the-built-binary")
 
 	c := toolingcontroller.New(fsadapter.New(), runner, lockadapter.New(), knownKeys)
@@ -65,7 +73,6 @@ func TestProvisionBinariesBuildsIntoTheStoreAndLinks(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"mockery"}, report.Installed)
 
-	// The workspace link resolves through the store to the built bytes.
 	built, err := os.ReadFile(filepath.Join(root, ".forge", "bin", "mockery"))
 	require.NoError(t, err)
 	assert.Equal(t, "the-built-binary", string(built))
@@ -74,8 +81,7 @@ func TestProvisionBinariesBuildsIntoTheStoreAndLinks(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotZero(t, info.Mode()&0o111, "a provisioned tool must execute")
 
-	// A second provision reuses the (module, version) build: no runner call.
-	again, err := toolingcontroller.New(fsadapter.New(), execadaptermock.NewMockRunner(t), lockadapter.New(), knownKeys).
+	again, err := toolingcontroller.New(fsadapter.New(), goRunner(t), lockadapter.New(), knownKeys).
 		ProvisionBinaries(context.Background(), root, store,
 			[]toolingcontroller.Binary{{
 				Name: "mockery", Module: "github.com/vektra/mockery/v3", Version: "v3.5.5",
@@ -84,11 +90,10 @@ func TestProvisionBinariesBuildsIntoTheStoreAndLinks(t *testing.T) {
 	assert.Equal(t, []string{"mockery"}, again.Reused)
 }
 
-// Latest is never a fallback, here like everywhere.
 func TestProvisionBinariesRefusesAFloatingVersion(t *testing.T) {
 	t.Parallel()
 
-	c := toolingcontroller.New(fsadapter.New(), execadaptermock.NewMockRunner(t), lockadapter.New(), knownKeys)
+	c := toolingcontroller.New(fsadapter.New(), goRunner(t), lockadapter.New(), knownKeys)
 
 	for _, version := range []string{"", "latest"} {
 		_, err := c.ProvisionBinaries(context.Background(), t.TempDir(), t.TempDir(),
@@ -100,7 +105,7 @@ func TestProvisionBinariesRefusesAFloatingVersion(t *testing.T) {
 func TestProvisionBinariesSurfacesABuildFailure(t *testing.T) {
 	t.Parallel()
 
-	runner := execadaptermock.NewMockRunner(t)
+	runner := goRunner(t)
 	runner.EXPECT().RunEnv(mock.Anything, "", mock.Anything, "go", "install", "m/x@v1.0.0").
 		Return(execadapter.Result{ExitCode: 1, Stderr: "no required module"}, nil).Once()
 
@@ -122,23 +127,15 @@ func TestProvisionBinariesWithNothingDeclaredDoesNothing(t *testing.T) {
 	assert.Empty(t, report.Reused)
 }
 
-// Two workspaces on one machine, or two CI jobs sharing a cached store,
-// syncing at once with different pins for the same tool name. The staging
-// GOBIN was keyed on that name alone, so the two builds shared a directory:
-// the loser read the winner's binary and symlinked it under its own version,
-// permanently, because the tools path is reused forever after.
 func TestTwoVersionsOfOneToolDoNotShareAStagingDir(t *testing.T) {
 	t.Parallel()
 
 	store := t.TempDir()
 
-	// The fake blocks until both builds have staged, which is the interleave
-	// the shared directory made possible. With a shared dir this deadlocks or
-	// crosses; with a keyed one both proceed.
 	staged := make(chan string, 2)
 	release := make(chan struct{})
 
-	runner := execadaptermock.NewMockRunner(t)
+	runner := goRunner(t)
 	runner.EXPECT().
 		RunEnv(mock.Anything, "", mock.Anything, "go", "install", mock.Anything).
 		RunAndReturn(func(_ context.Context, _ string, env map[string]string, _ string, args ...string) (execadapter.Result, error) {
@@ -183,9 +180,6 @@ func TestTwoVersionsOfOneToolDoNotShareAStagingDir(t *testing.T) {
 		got, err := os.ReadFile(filepath.Join(r.root, ".forge", "bin", "toolx"))
 		require.NoError(t, err)
 
-		// Each workspace gets the version it pinned. The store keeps a
-		// resolved path forever, so a crossed link here is not a slow run,
-		// it is the wrong binary for the life of the machine.
 		assert.Contains(t, []string{"built-example.com/toolx@v1.0.0", "built-example.com/toolx@v2.0.0"},
 			string(got))
 	}

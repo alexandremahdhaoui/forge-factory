@@ -12,22 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package toolingcontroller consumes a distribution index into the store
-// and exposes the pinned view to a workspace. The store is content
-// addressed and immutable: a blob is written once behind its sha256 and
-// never touched again, so revisions coexist and nothing ever conflicts
-// with what a user installed themselves.
-//
-// Layout, under the store root (FORGE_STORE_DIR or ~/.cache/forge/store):
-//
-//	blobs/sha256/<hex>              the binaries, chmod 555
-//	rev/<revision>/<os>-<arch>/bin/<name>   symlinks into blobs
-//	rev/<revision>/index.json       the index that produced this view
-//	tmp/                            staging, renamed into blobs atomically
-//
-// The workspace's <root>/.forge/bin links into the revision view, and the
-// .envrc line sync writes puts it on PATH - which is how "the pinned store
-// outranks a stale ~/go/bin" is delivered without touching either.
 package toolingcontroller
 
 import (
@@ -36,6 +20,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"go/version"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -48,30 +33,18 @@ import (
 	"github.com/alexandremahdhaoui/forge/pkg/registrytypes"
 )
 
-// Fetcher answers a distribution file's bytes by name. distadapter
-// implements it over a directory or an http(s) base.
 type Fetcher interface {
 	Fetch(name string) ([]byte, error)
 }
 
-// Request is one apply: consume the source's index into the store and link
-// the workspace at root to it.
 type Request struct {
-	// Root is the workspace root; empty skips the workspace linking and
-	// only populates the store.
-	Root string
-	// StoreDir overrides the store root; empty resolves FORGE_STORE_DIR
-	// then ~/.cache/forge/store.
-	StoreDir string
-	// Source fetches the index and the binaries.
-	Source Fetcher
-	// SourceName is the human-readable origin recorded in the report.
+	Root       string
+	StoreDir   string
+	Source     Fetcher
 	SourceName string
-	// Platform overrides "GOOS/GOARCH", for tests.
-	Platform string
+	Platform   string
 }
 
-// Report says what one apply did.
 type Report struct {
 	Revision  string
 	Platform  string
@@ -80,9 +53,6 @@ type Report struct {
 	BinDir    string
 }
 
-// Applier provisions tooling into the store, declared in the package that
-// implements it: distributions by digest, toolchain binaries by pinned
-// build.
 type Applier interface {
 	Apply(req Request) (Report, error)
 	ProvisionBinaries(ctx context.Context, root, storeDir string, binaries []Binary) (BinaryReport, error)
@@ -91,11 +61,8 @@ type Applier interface {
 type Controller struct {
 	fs     fsadapter.FS
 	runner execadapter.Runner
-	// lock serializes builds of one (module, version, platform) across
-	// processes. The store is user-global; two workspaces syncing at once,
-	// or two CI jobs on one restored cache, is the ordinary case.
-	lock lockadapter.Locker
-	keys PublicKeys
+	lock   lockadapter.Locker
+	keys   PublicKeys
 }
 
 type PublicKeys func() (engineregistry.Keys, error)
@@ -106,10 +73,6 @@ func New(fs fsadapter.FS, runner execadapter.Runner, lock lockadapter.Locker, ke
 	return &Controller{fs: fs, runner: runner, lock: lock, keys: keys}
 }
 
-// Apply consumes the source's index: verify every blob into the store,
-// materialise the revision view, and link the workspace's .forge/bin to
-// it. Every byte is digest-checked before it lands; a mismatch fails the
-// whole apply loud.
 func (c *Controller) Apply(req Request) (Report, error) {
 	index, err := c.readIndex(req.Source)
 	if err != nil {
@@ -164,7 +127,6 @@ func (c *Controller) Apply(req Request) (Report, error) {
 			report.Installed = append(report.Installed, tool.Name)
 		}
 
-		// The view links relatively so the store can move as a unit.
 		relBlob := filepath.Join("..", "..", "..", "..", "blobs", "sha256", hexDigest)
 		if err := c.fs.Symlink(relBlob, filepath.Join(viewBin, tool.Name)); err != nil {
 			return Report{}, fmt.Errorf("materialising the %s view: %w", index.Revision, err)
@@ -247,10 +209,6 @@ func (c *Controller) readIndex(source Fetcher) (registrytypes.Index, error) {
 	return index, nil
 }
 
-// installBlob fetches, verifies and lands one binary. Staging into tmp and
-// renaming keeps a half-written blob invisible; the digest check happens
-// before anything lands, so a tampered or corrupted asset fails the apply
-// with nothing written.
 func (c *Controller) installBlob(
 	store string, source Fetcher, blob, name string, entry registrytypes.Platform, hexDigest string,
 ) error {
@@ -282,10 +240,6 @@ func (c *Controller) installBlob(
 	return c.fs.Rename(staging, blob)
 }
 
-// linkWorkspace links every distributed tool into the workspace's
-// .forge/bin - a real directory, so provisioned toolchain binaries can sit
-// beside the distribution - and records what it pinned, so status and a
-// later doctor can say which revision this workspace runs.
 func (c *Controller) linkWorkspace(req Request, index registrytypes.Index, viewBin string) (string, error) {
 	root, err := filepath.Abs(req.Root)
 	if err != nil {
@@ -326,25 +280,17 @@ func (c *Controller) linkWorkspace(req Request, index registrytypes.Index, viewB
 	return binDir, nil
 }
 
-// Binary is one toolchain binary to provision, already resolved to a
-// version: the config's literal pin, or the register track's current.
 type Binary struct {
 	Name    string
 	Module  string
 	Version string
 }
 
-// BinaryReport says what provisioning did.
 type BinaryReport struct {
 	Installed []string
 	Reused    []string
 }
 
-// ProvisionBinaries builds each binary at its pinned version into the
-// store and links it into the workspace's .forge/bin. The build is
-// `go install module@version` into a staging GOBIN; the result is hashed
-// into the content-addressed blobs like a distributed binary, and a
-// (module, version) already built is reused without touching the network.
 func (c *Controller) ProvisionBinaries(
 	ctx context.Context, root, storeDir string, binaries []Binary,
 ) (BinaryReport, error) {
@@ -369,8 +315,13 @@ func (c *Controller) ProvisionBinaries(
 		return BinaryReport{}, fmt.Errorf("provisioning the toolchain: %w", err)
 	}
 
+	builder, err := c.goOfTheWorkspace(ctx, absRoot)
+	if err != nil {
+		return BinaryReport{}, fmt.Errorf("provisioning the toolchain: %w", err)
+	}
+
 	for _, binary := range binaries {
-		built, reused, err := c.buildBinary(ctx, store, binary)
+		built, reused, err := c.buildBinary(ctx, store, builder, binary)
 		if err != nil {
 			return BinaryReport{}, err
 		}
@@ -389,22 +340,45 @@ func (c *Controller) ProvisionBinaries(
 	return report, nil
 }
 
-// buildBinary answers the absolute store path of one (module, version)
-// build, building it when the store does not carry it yet.
+type workspaceGo struct {
+	version   string
+	toolchain string
+}
+
+func (c *Controller) goOfTheWorkspace(ctx context.Context, root string) (workspaceGo, error) {
+	res, err := c.runner.RunEnv(ctx, root, map[string]string{"GOWORK": ""}, "go", "env", "GOVERSION", "GOTOOLCHAIN")
+	if err != nil {
+		return workspaceGo{}, fmt.Errorf("asking go for the version of the workspace %s: %w", root, err)
+	}
+
+	if res.ExitCode != 0 {
+		return workspaceGo{}, fmt.Errorf("asking go for the version of the workspace %s: go env exited %d: %s",
+			root, res.ExitCode, strings.TrimSpace(res.Stderr))
+	}
+
+	found, setting, _ := strings.Cut(strings.TrimSpace(res.Stdout), "\n")
+	if found == "" {
+		return workspaceGo{}, fmt.Errorf("asking go for the version of the workspace %s: the answer names no version", root)
+	}
+
+	if version.IsValid(found) && strings.HasSuffix(setting, "auto") {
+		return workspaceGo{version: found, toolchain: found + "+auto"}, nil
+	}
+
+	return workspaceGo{version: found}, nil
+}
+
 func (c *Controller) buildBinary(
-	ctx context.Context, store string, binary Binary,
+	ctx context.Context, store string, builder workspaceGo, binary Binary,
 ) (string, bool, error) {
 	if binary.Version == "" || binary.Version == "latest" {
 		return "", false, fmt.Errorf(
 			"toolchain binary %s: nothing pins a version; latest is never a fallback", binary.Name)
 	}
 
-	// The path carries the platform. A store restored from a cache, or one
-	// shared between a container job and a host job, is read on more than
-	// one architecture, and a (module, version) built for the other one
-	// answered by name alone.
-	entry := filepath.Join(store, "tools",
-		sanitize(binary.Module)+"@"+sanitize(binary.Version), runtime.GOOS+"-"+runtime.GOARCH)
+	source := sanitize(binary.Module) + "@" + sanitize(binary.Version)
+	builtFor := runtime.GOOS + "-" + runtime.GOARCH + "-" + sanitize(builder.version)
+	entry := filepath.Join(store, "tools", source, builtFor)
 
 	absEntry, err := filepath.Abs(entry)
 	if err != nil {
@@ -417,10 +391,6 @@ func (c *Controller) buildBinary(
 		return absTool, true, nil
 	}
 
-	// The store is user-global and two workspaces may sync at once, so the
-	// entry is built under a lock and re-checked once it is held: the loser
-	// of the race finds the winner's build and reuses it, instead of both
-	// building and the last symlink silently winning.
 	if err := c.fs.MkdirAll(filepath.Dir(absEntry)); err != nil {
 		return "", false, fmt.Errorf("preparing the store for %s: %w", binary.Name, err)
 	}
@@ -436,19 +406,13 @@ func (c *Controller) buildBinary(
 		return absTool, true, nil
 	}
 
-	// Keyed by module, version AND process, so the staging dir of one build
-	// is never another's.
-	staging := filepath.Join(store, "tmp", fmt.Sprintf("gobin-%s@%s-%d",
-		sanitize(binary.Module), sanitize(binary.Version), os.Getpid()))
+	staging := filepath.Join(store, "tmp", fmt.Sprintf("gobin-%s-%s-%d", source, builtFor, os.Getpid()))
 
 	absStaging, err := filepath.Abs(staging)
 	if err != nil {
 		return "", false, fmt.Errorf("resolving the staging dir: %w", err)
 	}
 
-	// The staging GOBIN starts empty so whatever go install leaves there is
-	// the build - its own naming rules (a /vN module installs under the
-	// unversioned name) never have to be guessed.
 	if err := c.fs.Remove(absStaging); err != nil {
 		return "", false, err
 	}
@@ -458,6 +422,9 @@ func (c *Controller) buildBinary(
 	}
 
 	env := map[string]string{"GOBIN": absStaging, "GOWORK": "off", "GOFLAGS": ""}
+	if builder.toolchain != "" {
+		env["GOTOOLCHAIN"] = builder.toolchain
+	}
 
 	res, err := c.runner.RunEnv(ctx, "", env, "go", "install", binary.Module+"@"+binary.Version)
 	if err != nil {
@@ -484,12 +451,8 @@ func (c *Controller) buildBinary(
 		return "", false, fmt.Errorf("reading what go install built for %s: %w", binary.Name, err)
 	}
 
-	// The name is unique per process, so nothing else will ever reuse it.
-	// Leaving it would grow the store by one directory per build.
 	defer func() { _ = c.fs.Remove(absStaging) }()
 
-	// The blob is content-addressed like a distributed binary; the tools
-	// path is the (module, version) name resolution finds it under.
 	sum := sha256.Sum256(data)
 	blob := filepath.Join(store, "blobs", "sha256", hex.EncodeToString(sum[:]))
 

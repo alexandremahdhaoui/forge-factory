@@ -18,7 +18,14 @@ rule decides every exec - never `@latest`.
   blobs/sha256/<hex>             immutable binaries, written once
   rev/<revision>/<os>-<arch>/bin symlinks into blobs, one view per revision
   rev/<revision>/index.json      the index that produced the view
+  tools/<module>@<version>/<os>-<arch>-<go version>/<name>
+                                 symlink into blobs, one per tool that sync compiled
 ```
+
+The name of a compiled tool carries the version of Go of the workspace, for
+example `linux-amd64-go1.27.5`. `sync` compiles the tool with this version of
+Go. A workspace that moves to another version of Go gets the tool compiled
+again, and the older tool stays in the store.
 
 Per workspace, sync links `<root>/.forge/bin` to the pinned view and keeps
 one managed line in every member's `.envrc` putting it first on PATH. Two
@@ -142,7 +149,7 @@ Exactly one of `track` | `version` pins each entry: a track resolves from
 the register's index under the same advisory and deprecation rules as
 every dependency (a missing package files an admission request), a literal
 version serves a workspace without a register. sync builds each pinned
-(module, version) once - `go install` into the store, content-addressed
-like a distributed binary - links it into `.forge/bin`, and reuses it
-forever after. This is the one governed place tool versions live, instead
+(module, version) once for each version of Go - `go install` into the store,
+content-addressed like a distributed binary - links it into `.forge/bin`, and
+reuses it until the workspace moves to another version of Go. This is the one governed place tool versions live, instead
 of an env var here and a code default there.
