@@ -84,6 +84,16 @@ func TestParseRefusesAnUnknownKey(t *testing.T) {
 	assert.Contains(t, err.Error(), "reading the factory")
 }
 
+func TestParseRefusesAKeyWithACapitalLetterAndASecondDocument(t *testing.T) {
+	t.Parallel()
+
+	_, err := config.Parse([]byte(valid + "Register:\n  path: other\n"))
+	require.ErrorContains(t, err, `unknown key "Register"`)
+
+	_, err = config.Parse([]byte("name: x\n---\n" + valid))
+	require.ErrorContains(t, err, "the file holds 2 documents, keep only one")
+}
+
 func TestParseRefusesSomethingThatIsNotYAML(t *testing.T) {
 	t.Parallel()
 
@@ -547,7 +557,8 @@ dependencies:
   go:
     example.com/pkg: ` + entry + `
 `))
-			require.ErrorContains(t, err, "unknown field")
+			require.ErrorContains(t, err, "forge-factory.yaml:11:")
+			require.ErrorContains(t, err, "unknown key")
 		})
 	}
 }

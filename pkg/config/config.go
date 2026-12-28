@@ -15,8 +15,9 @@
 package config
 
 import (
-	"bytes"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"regexp"
 	"slices"
@@ -24,7 +25,7 @@ import (
 	"strings"
 	"time"
 
-	"sigs.k8s.io/yaml"
+	"github.com/alexandremahdhaoui/forge/pkg/documentcontroller"
 )
 
 var (
@@ -99,25 +100,14 @@ func (d DependencySpec) FromRegister() bool {
 	return d.Version == ""
 }
 
-func (d *DependencySpec) UnmarshalJSON(data []byte) error {
-	if len(data) > 0 && data[0] == '"' {
-		return json.Unmarshal(data, &d.Version)
+func (d *DependencySpec) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	if dec.PeekKind() == '"' {
+		return jsonv2.UnmarshalDecode(dec, &d.Version)
 	}
 
 	type alias DependencySpec
 
-	var a alias
-
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-
-	if err := dec.Decode(&a); err != nil {
-		return err
-	}
-
-	*d = DependencySpec(a)
-
-	return nil
+	return jsonv2.UnmarshalDecode(dec, (*alias)(d))
 }
 
 func (d DependencySpec) MarshalJSON() ([]byte, error) {
@@ -151,7 +141,7 @@ type State struct {
 func Parse(data []byte) (Factory, error) {
 	var f Factory
 
-	if err := yaml.UnmarshalStrict(data, &f); err != nil {
+	if err := documentcontroller.DecodeStrict("forge-factory.yaml", string(data), &f); err != nil {
 		return Factory{}, fmt.Errorf("reading the factory: %w", err)
 	}
 
