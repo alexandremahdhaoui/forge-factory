@@ -361,8 +361,9 @@ func (c *Controller) goOfTheWorkspace(ctx context.Context, root string) (workspa
 		return workspaceGo{}, fmt.Errorf("asking go for the version of the workspace %s: the answer names no version", root)
 	}
 
-	if version.IsValid(found) && strings.HasSuffix(setting, "auto") {
-		return workspaceGo{version: found, toolchain: found + "+auto"}, nil
+	source := setting[strings.LastIndex(setting, "+")+1:]
+	if version.IsValid(found) && (source == "auto" || source == "path") {
+		return workspaceGo{version: found, toolchain: found + "+" + source}, nil
 	}
 
 	return workspaceGo{version: found}, nil

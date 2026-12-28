@@ -113,7 +113,10 @@ func TestAToolIsBuiltWithTheGoOfTheWorkspace(t *testing.T) {
 	for name, test := range map[string]struct{ goVersion, toolchain, want string }{
 		"go may load another version":        {"go1.27.5", "auto", "go1.27.5+auto"},
 		"the setting names a lowest version": {"go1.27.5", "go1.26.5+auto", "go1.27.5+auto"},
+		"go searches its versions in PATH":   {"go1.27.5", "path", "go1.27.5+path"},
+		"go searches a lowest version there": {"go1.27.5", "go1.26.5+path", "go1.27.5+path"},
 		"go stays at the installed version":  {"go1.26.5", "local", ""},
+		"the setting names one version":      {"go1.26.5", "go1.26.5", ""},
 		"go is built from its source":        {"devel go1.28-4c9f1ab", "auto", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
