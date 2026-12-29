@@ -101,17 +101,17 @@ func (d DependencySpec) FromRegister() bool {
 	return d.Version == ""
 }
 
-func (d *DependencySpec) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	switch dec.PeekKind() {
+func (d *DependencySpec) UnmarshalJSON(data []byte) error {
+	switch jsontext.Value(data).Kind() {
 	case jsontext.KindString:
-		return jsonv2.UnmarshalDecode(dec, &d.Version)
+		return jsonv2.Unmarshal(data, &d.Version)
 	case jsontext.KindNumber:
 		return errors.New("a dependency is a version in quotes or an object, add quotes to the version")
 	}
 
 	type alias DependencySpec
 
-	return jsonv2.UnmarshalDecode(dec, (*alias)(d))
+	return jsonv2.Unmarshal(data, (*alias)(d), jsonv2.RejectUnknownMembers(true))
 }
 
 func (d DependencySpec) MarshalJSON() ([]byte, error) {
