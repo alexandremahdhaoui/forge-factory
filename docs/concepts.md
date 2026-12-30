@@ -21,11 +21,13 @@ forge-factory owns what a workspace is made of and what version everything agree
 
 ### The security scan
 
-forge-factory scan fails when a built program contains the code of a known security problem and no exception names the problem.
+forge-factory scan fails when a built program contains the code of a known security problem, or when nobody can check a built program. Only a written exception in forge-factory.yaml lets such a program pass.
 
-scan reads the artifact store of every member and takes each program that a build recorded for a platform. scan starts govulncheck for every Go program, so toolchain.binaries must name govulncheck. govulncheck reads the public list of problems at https://vuln.go.dev and needs the network. scan asks at most 5 times when govulncheck fails.
-An exception stands below acknowledge of an entry in toolchain.binaries. An exception counts for one id, for the version of this entry, and until the last day in expires. An exception without expires has no end. scan names each exception whose problem is gone.
-scan names each program that is no Go program together with the first line of its answer to --version, because nobody checked this program. Such a program does not stop the scan.
+scan reads the artifact store of every member and takes each program that a build recorded for a platform. scan starts govulncheck for every Go program, so toolchain.binaries must name govulncheck. govulncheck reads the public list of problems at https://vuln.go.dev and needs the network. scan asks at most 5 times when govulncheck fails, and each try ends after 2 minutes.
+An exception for a known problem stands below acknowledge. An exception counts for one id and until the last day in expires, and an exception without expires has no end. Below an entry of toolchain.binaries, the exception counts for this program in the version of the entry. Below an entry of dependencies.go, the exception counts for every program that holds this library in the version that sync resolves.
+The key acknowledge below dependencies.go works only for a library whose version comes from the register. A problem in the standard library of Go can have no exception and needs a newer Go.
+An exception for a program that nobody can check stands in toolchain.unchecked. govulncheck cannot check a program without the build information of Go, for example a C program or a damaged file. The entry needs name, version, reason and expires. The version is the first line that the program prints for --version, and scan waits at most 10 seconds for this line.
+scan names every program that passes only because of an exception, together with the reason and the last day. scan warns about each exception that no program and no sync needs any more.
 
 ### The register
 

@@ -21,7 +21,10 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 )
+
+const waitForTheOutput = time.Second
 
 type Result struct {
 	Stdout   string
@@ -32,11 +35,7 @@ type Result struct {
 type Runner interface {
 	Run(ctx context.Context, dir, name string, args ...string) (Result, error)
 	RunEnv(ctx context.Context, dir string, env map[string]string, name string, args ...string) (Result, error)
-	// RunAttached wires the command to the caller's stdio and answers its
-	// exit code. It is how a run hands the terminal to the program.
 	RunAttached(ctx context.Context, dir string, env map[string]string, name string, args ...string) (int, error)
-	// LookPath answers whether PATH carries the binary, so a caller can
-	// pick a pinned fallback before the exec fails.
 	LookPath(name string) (string, bool)
 }
 
@@ -52,8 +51,6 @@ func (o OS) Run(ctx context.Context, dir, name string, args ...string) (Result, 
 	return o.RunEnv(ctx, dir, nil, name, args...)
 }
 
-// RunEnv adds to the inherited environment rather than replacing it, so a
-// command still finds its toolchain on PATH.
 func (OS) RunEnv(
 	ctx context.Context,
 	dir string,
@@ -73,6 +70,10 @@ func (OS) RunEnv(
 
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
+
+	if _, limited := ctx.Deadline(); limited {
+		cmd.WaitDelay = waitForTheOutput
+	}
 
 	err := cmd.Run()
 	res := Result{Stdout: stdout.String(), Stderr: stderr.String()}

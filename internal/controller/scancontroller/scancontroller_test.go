@@ -22,9 +22,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/fsadapter"
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/vulnadapter"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/scancontroller"
+	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/resolvecontrollermock"
 	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/vulnadaptermock"
 	"github.com/alexandremahdhaoui/forge-factory/pkg/config"
 	"github.com/stretchr/testify/assert"
@@ -103,8 +103,7 @@ func workspace(t *testing.T, records ...string) string {
 func scan(t *testing.T, scanner vulnadapter.Scanner, rest, root string) (scancontroller.Report, error) {
 	t.Helper()
 
-	return scancontroller.New(fsadapter.New(), scanner, func() time.Time { return today }, host).
-		Scan(t.Context(), parse(t, rest), root)
+	return scanWith(t, scanner, resolvecontrollermock.NewMockResolver(t), rest, root)
 }
 
 func scannerOfLFS(t *testing.T, root, version string, findings ...vulnadapter.Finding) *vulnadaptermock.MockScanner {
@@ -162,7 +161,7 @@ func TestAnExceptionCoversOnlyItsOwnIDVersionAndTime(t *testing.T) {
 		why  string
 	}{
 		"another id":                     {exception("v3.8.1", "GO-9", ""), ""},
-		"another version of the program": {exception("v3.8.0", "GO-1", ""), "counts for v3.8.0 only"},
+		"another version of the program": {exception("v3.8.0", "GO-1", ""), "counts for " + lfs + " v3.8.0 only"},
 		"after the end date":             {exception("v3.8.1", "GO-1", "2027-01-09"), "accepted until 2027-01-09"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -198,7 +197,7 @@ func TestAnExceptionWithoutItsProblemIsOutdated(t *testing.T) {
 
 	report, err := scan(t, scannerOfLFS(t, root, "v3.8.1"), exception("v3.8.1", "GO-1", ""), root)
 	require.NoError(t, err)
-	assert.Equal(t, []scancontroller.Outdated{{Program: "lfs", ID: "GO-1"}}, report.Outdated)
+	assert.Equal(t, []string{"the exception GO-1 for " + lfs}, report.Outdated)
 }
 
 func TestAnExceptionThatOnePlatformStillNeedsIsNotOutdated(t *testing.T) {
@@ -236,44 +235,6 @@ func TestOneProblemOnTwoPlatformsIsOneEntry(t *testing.T) {
 	assert.Equal(t, 2, report.Programs)
 	require.Len(t, report.Refused, 1)
 	assert.Equal(t, []string{"linux/amd64", "linux/arm64"}, report.Refused[0].Platforms)
-}
-
-func TestAForeignProgramIsNamedWithItsVersionAndDoesNotStop(t *testing.T) {
-	t.Parallel()
-
-	root := workspace(t,
-		record("bwrap", "arm64", "build/bin/bwrap_linux_arm64"),
-		record("bwrap", "amd64", "build/bin/bwrap"))
-
-	scanner := vulnadaptermock.NewMockScanner(t)
-	scanner.EXPECT().Identify(mock.Anything).Return(vulnadapter.Program{}, false, nil).Twice()
-	scanner.EXPECT().Version(mock.Anything, filepath.Join(root, "tools", "build/bin/bwrap")).
-		Return("bubblewrap 0.13.1", nil).Once()
-
-	report, err := scan(t, scanner, "", root)
-	require.NoError(t, err)
-	assert.Empty(t, report.Refused)
-	assert.Equal(t, []scancontroller.Unchecked{{
-		Program: "bwrap", Version: "bubblewrap 0.13.1", Platforms: []string{"linux/amd64", "linux/arm64"},
-	}}, report.Unchecked)
-}
-
-func TestAForeignProgramWithoutAVersionSaysWhy(t *testing.T) {
-	t.Parallel()
-
-	root := workspace(t,
-		record("odd", "amd64", "build/bin/odd"),
-		record("other", "arm64", "build/bin/other"))
-
-	scanner := vulnadaptermock.NewMockScanner(t)
-	scanner.EXPECT().Identify(mock.Anything).Return(vulnadapter.Program{}, false, nil).Twice()
-	scanner.EXPECT().Version(mock.Anything, mock.Anything).Return("", assert.AnError).Once()
-
-	report, err := scan(t, scanner, "", root)
-	require.NoError(t, err)
-	require.Len(t, report.Unchecked, 2)
-	assert.Contains(t, report.Unchecked[0].Version, assert.AnError.Error())
-	assert.Contains(t, report.Unchecked[1].Version, "no program for linux/amd64")
 }
 
 func TestScanTakesTheSameRecordsAsTheRelease(t *testing.T) {

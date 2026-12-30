@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/execadapter"
 	"github.com/stretchr/testify/require"
@@ -30,6 +31,15 @@ func TestStdoutAndStderrAreCaptured(t *testing.T) {
 	require.Equal(t, "out\n", res.Stdout)
 	require.Equal(t, "err\n", res.Stderr)
 	require.Equal(t, 0, res.ExitCode)
+}
+
+func TestALimitOfTimeEndsACommandWhoseChildKeepsTheOutputOpen(t *testing.T) {
+	ctx, stop := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer stop()
+
+	start := time.Now()
+	_, _ = execadapter.New().Run(ctx, "", "sh", "-c", "sleep 8 & sleep 8")
+	require.Less(t, time.Since(start), 6*time.Second)
 }
 
 func TestANonZeroExitIsNotAnError(t *testing.T) {

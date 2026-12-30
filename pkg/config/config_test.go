@@ -534,6 +534,46 @@ dependencies:
 	require.Equal(t, "2027-01-01", acks[1].Expires)
 }
 
+func TestAnUncheckedProgramNeedsEachOfItsFourKeys(t *testing.T) {
+	const valid = `    - name: bwrap
+      version: bubblewrap 0.13.1
+      reason: written in C
+      expires: "2027-03-31"
+`
+
+	for name, tc := range map[string]struct{ entries, want string }{
+		"a valid entry":    {valid, ""},
+		"no name":          {strings.Replace(valid, "name: bwrap", `name: ""`, 1), "name is missing"},
+		"no version":       {strings.Replace(valid, "      version: bubblewrap 0.13.1\n", "", 1), "version is missing"},
+		"no reason":        {strings.Replace(valid, "      reason: written in C\n", "", 1), "reason is missing"},
+		"no last day":      {strings.Replace(valid, "      expires: \"2027-03-31\"\n", "", 1), "expires is missing"},
+		"a wrong last day": {strings.Replace(valid, "2027-03-31", "soon", 1), "expires must be a date"},
+		"the same name":    {valid + valid, `duplicate program name "bwrap"`},
+		"an unknown key":   {valid + "      id: GO-1\n", "id"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := config.Parse([]byte(`version: "1"
+name: w
+repos:
+  - name: m
+    url: u
+engines:
+  - alias: go
+    engine: forge://example.com/lang-go
+toolchain:
+  unchecked:
+` + tc.entries))
+			if tc.want == "" {
+				require.NoError(t, err)
+
+				return
+			}
+
+			require.ErrorContains(t, err, tc.want)
+		})
+	}
+}
+
 func indentBlock(s string) string {
 	out := ""
 

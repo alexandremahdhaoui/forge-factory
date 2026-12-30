@@ -31,6 +31,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/fsadapter"
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/vulnadapter"
+	"github.com/alexandremahdhaoui/forge-factory/internal/controller/resolvecontroller"
 	"github.com/alexandremahdhaoui/forge-factory/pkg/config"
 )
 
@@ -51,19 +52,21 @@ type Unchecked struct {
 	Program   string
 	Version   string
 	Platforms []string
-}
-
-type Outdated struct {
-	Program string
-	ID      string
+	Exception config.UncheckedProgram
+	Why       string
 }
 
 type Report struct {
-	Programs  int
-	Refused   []Problem
-	Accepted  []Problem
-	Unchecked []Unchecked
-	Outdated  []Outdated
+	Programs         int
+	Refused          []Problem
+	Accepted         []Problem
+	RefusedUnchecked []Unchecked
+	Unchecked        []Unchecked
+	Outdated         []string
+}
+
+func (r Report) Passes() bool {
+	return len(r.Refused) == 0 && len(r.RefusedUnchecked) == 0
 }
 
 type Scanner interface {
@@ -71,16 +74,19 @@ type Scanner interface {
 }
 
 type Controller struct {
-	fs      fsadapter.FS
-	scanner vulnadapter.Scanner
-	now     func() time.Time
-	host    string
+	fs       fsadapter.FS
+	scanner  vulnadapter.Scanner
+	resolver resolvecontroller.Resolver
+	now      func() time.Time
+	host     string
 }
 
 var _ Scanner = (*Controller)(nil)
 
-func New(fs fsadapter.FS, scanner vulnadapter.Scanner, now func() time.Time, host string) *Controller {
-	return &Controller{fs: fs, scanner: scanner, now: now, host: host}
+func New(
+	fs fsadapter.FS, scanner vulnadapter.Scanner, resolver resolvecontroller.Resolver, now func() time.Time, host string,
+) *Controller {
+	return &Controller{fs: fs, scanner: scanner, resolver: resolver, now: now, host: host}
 }
 
 type built struct {
@@ -106,14 +112,30 @@ func (c *Controller) Scan(ctx context.Context, f config.Factory, root string) (R
 		return Report{}, ErrNoPrograms
 	}
 
+	exceptions, err := c.exceptionsOf(ctx, f, root)
+	if err != nil {
+		return Report{}, err
+	}
+
 	results, err := c.scanEach(ctx, programs)
 	if err != nil {
 		return Report{}, err
 	}
 
 	report := Report{Programs: len(programs)}
-	c.decide(&report, f, results)
-	c.nameUnchecked(ctx, &report, results)
+	c.decide(&report, exceptions, results)
+	c.decideUnchecked(&report, f, c.uncheckedOf(ctx, results))
+
+	if len(report.RefusedUnchecked) > 0 {
+		return report, nil
+	}
+
+	outdated, err := c.outdated(ctx, f, root, exceptions)
+	if err != nil {
+		return Report{}, err
+	}
+
+	report.Outdated = append(report.Outdated, outdated...)
 
 	return report, nil
 }
@@ -147,10 +169,11 @@ func (c *Controller) builtPrograms(f config.Factory, root string) ([]built, erro
 		}
 
 		for _, artifact := range store.Artifacts {
-			location := strings.TrimPrefix(artifact.Location, "file://")
+			location, isFile := strings.CutPrefix(artifact.Location, "file://")
+			isRemote := !isFile && strings.Contains(location, ":")
 
 			if artifact.Type != forge.TypeBinary || artifact.OS == "" || artifact.Arch == "" ||
-				location == "" || strings.Contains(location, ":") {
+				location == "" || isRemote {
 				continue
 			}
 
@@ -225,69 +248,26 @@ func (c *Controller) scanOne(ctx context.Context, program built) (scanned, error
 	return out, err
 }
 
-func (c *Controller) decide(report *Report, f config.Factory, results []scanned) {
+func (c *Controller) decide(report *Report, exceptions []*exception, results []scanned) {
 	for _, result := range results {
-		entry, hasEntry := entryOf(f, result.program.Package)
-		sameVersion := hasEntry && entry.Version == result.program.Version
-
 		for _, finding := range result.findings {
 			problem := Problem{
 				Program: result.name, ProgramVersion: result.program.Version,
 				Platforms: []string{result.platform}, Finding: finding,
 			}
 
-			i := slices.IndexFunc(entry.Acknowledge, func(a config.Acknowledgement) bool { return a.ID == finding.ID })
-			if i < 0 {
+			accepted, why := judge(exceptions, result.program, finding, c.now())
+			if accepted == nil {
+				problem.Why = why
 				report.Refused = addProblem(report.Refused, problem)
 
 				continue
 			}
 
-			problem.Exception = entry.Acknowledge[i]
-
-			switch why := problem.Exception.Refusal(c.now()); {
-			case !sameVersion:
-				problem.Why = fmt.Sprintf("the exception counts for %s only", entry.Version)
-				report.Refused = addProblem(report.Refused, problem)
-			case why != "":
-				problem.Why = "the exception ended, " + why
-				report.Refused = addProblem(report.Refused, problem)
-			default:
-				report.Accepted = addProblem(report.Accepted, problem)
-			}
-		}
-
-		if sameVersion {
-			addOutdated(report, entry, result, results)
+			problem.Exception = accepted.Acknowledgement
+			report.Accepted = addProblem(report.Accepted, problem)
 		}
 	}
-}
-
-func addOutdated(report *Report, entry config.ToolchainBinary, result scanned, results []scanned) {
-	for _, ack := range entry.Acknowledge {
-		outdated := Outdated{Program: result.name, ID: ack.ID}
-
-		stillFound := slices.ContainsFunc(results, func(other scanned) bool {
-			return other.program == result.program &&
-				slices.ContainsFunc(other.findings, func(f vulnadapter.Finding) bool { return f.ID == ack.ID })
-		})
-
-		if !stillFound && !slices.Contains(report.Outdated, outdated) {
-			report.Outdated = append(report.Outdated, outdated)
-		}
-	}
-}
-
-func entryOf(f config.Factory, pkg string) (config.ToolchainBinary, bool) {
-	if f.Toolchain != nil {
-		for _, binary := range f.Toolchain.Binaries {
-			if pkg != "" && binary.Module == pkg {
-				return binary, true
-			}
-		}
-	}
-
-	return config.ToolchainBinary{}, false
 }
 
 func addProblem(problems []Problem, next Problem) []Problem {
@@ -302,22 +282,57 @@ func addProblem(problems []Problem, next Problem) []Problem {
 	return append(problems, next)
 }
 
-func (c *Controller) nameUnchecked(ctx context.Context, report *Report, results []scanned) {
+func (c *Controller) decideUnchecked(report *Report, f config.Factory, found []Unchecked) {
+	var entries []config.UncheckedProgram
+	if f.Toolchain != nil {
+		entries = f.Toolchain.Unchecked
+	}
+
+	for _, u := range found {
+		i := slices.IndexFunc(entries, func(e config.UncheckedProgram) bool { return e.Name == u.Program })
+
+		switch {
+		case i < 0:
+			u.Why = "toolchain.unchecked does not name it"
+		case entries[i].Version != u.Version:
+			u.Why = fmt.Sprintf("the entry in toolchain.unchecked counts for %q only", entries[i].Version)
+		case entries[i].Refusal(c.now()) != "":
+			u.Why = "the entry in toolchain.unchecked ended, " + entries[i].Refusal(c.now())
+		default:
+			u.Exception = entries[i]
+			report.Unchecked = append(report.Unchecked, u)
+
+			continue
+		}
+
+		report.RefusedUnchecked = append(report.RefusedUnchecked, u)
+	}
+
+	for _, e := range entries {
+		if !slices.ContainsFunc(found, func(u Unchecked) bool { return u.Program == e.Name }) {
+			report.Outdated = append(report.Outdated, fmt.Sprintf("the entry %s in toolchain.unchecked", e.Name))
+		}
+	}
+}
+
+func (c *Controller) uncheckedOf(ctx context.Context, results []scanned) []Unchecked {
+	var out []Unchecked
+
 	for _, result := range results {
 		if result.isGo {
 			continue
 		}
 
-		i := slices.IndexFunc(report.Unchecked, func(u Unchecked) bool { return u.Program == result.name })
+		i := slices.IndexFunc(out, func(u Unchecked) bool { return u.Program == result.name })
 		if i < 0 {
-			i = len(report.Unchecked)
-			report.Unchecked = append(report.Unchecked, Unchecked{
+			i = len(out)
+			out = append(out, Unchecked{
 				Program: result.name,
 				Version: fmt.Sprintf("version unknown, because there is no program for %s to ask", c.host),
 			})
 		}
 
-		report.Unchecked[i].Platforms = append(report.Unchecked[i].Platforms, result.platform)
+		out[i].Platforms = append(out[i].Platforms, result.platform)
 
 		if result.platform != c.host {
 			continue
@@ -328,6 +343,8 @@ func (c *Controller) nameUnchecked(ctx context.Context, report *Report, results 
 			version = fmt.Sprintf("version unknown: %v", err)
 		}
 
-		report.Unchecked[i].Version = version
+		out[i].Version = version
 	}
+
+	return out
 }

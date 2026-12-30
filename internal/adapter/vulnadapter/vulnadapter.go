@@ -31,9 +31,11 @@ import (
 )
 
 const (
-	program   = "govulncheck"
-	tries     = 5
-	firstWait = 2 * time.Second
+	program        = "govulncheck"
+	tries          = 5
+	firstWait      = 2 * time.Second
+	limitOfOneTry  = 2 * time.Minute
+	limitOfVersion = 10 * time.Second
 )
 
 var (
@@ -115,7 +117,7 @@ func (v *Vulncheck) Findings(ctx context.Context, path string) ([]Finding, error
 }
 
 func (v *Vulncheck) ask(ctx context.Context, path string) (string, error) {
-	res, err := v.runner.Run(ctx, "", program, "-mode", "binary", "-format", "json", path)
+	res, err := v.runWithin(ctx, limitOfOneTry, program, "-mode", "binary", "-format", "json", path)
 	if err != nil {
 		return "", fmt.Errorf("scanning %s: %w", path, err)
 	}
@@ -125,6 +127,20 @@ func (v *Vulncheck) ask(ctx context.Context, path string) (string, error) {
 	}
 
 	return res.Stdout, nil
+}
+
+func (v *Vulncheck) runWithin(
+	ctx context.Context, limit time.Duration, name string, args ...string,
+) (execadapter.Result, error) {
+	limited, stop := context.WithTimeout(ctx, limit)
+	defer stop()
+
+	res, err := v.runner.Run(limited, "", name, args...)
+	if ctx.Err() == nil && errors.Is(limited.Err(), context.DeadlineExceeded) {
+		return execadapter.Result{}, fmt.Errorf("%s did not end within the limit of %s", name, limit)
+	}
+
+	return res, err
 }
 
 type message struct {
@@ -211,7 +227,7 @@ func parse(path, out string) ([]Finding, error) {
 }
 
 func (v *Vulncheck) Version(ctx context.Context, path string) (string, error) {
-	res, err := v.runner.Run(ctx, "", path, "--version")
+	res, err := v.runWithin(ctx, limitOfVersion, path, "--version")
 	if err != nil {
 		return "", fmt.Errorf("asking %s for its version: %w", path, err)
 	}

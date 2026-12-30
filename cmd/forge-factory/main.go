@@ -71,9 +71,9 @@ func run(ctx context.Context, args []string) error {
 	git := gitadapter.New(execadapter.New())
 	caller := engineadapter.NewMCPCaller(engineversion.GetEffectiveVersion(version), os.Stderr)
 
-	sync := synccontroller.New(caller, fs, repoadapter.New(fs), execadapter.New(),
-		resolvecontroller.New(fs, git, time.Now,
-			resolvecontroller.WithReachability(resolvecontroller.RunVulncheckEngine)))
+	resolver := resolvecontroller.New(fs, git, time.Now,
+		resolvecontroller.WithReachability(resolvecontroller.RunVulncheckEngine))
+	sync := synccontroller.New(caller, fs, repoadapter.New(fs), execadapter.New(), resolver)
 
 	clone := clonecontroller.New(fs, git)
 	copies := copiescontroller.New(fs)
@@ -90,7 +90,7 @@ func run(ctx context.Context, args []string) error {
 		runcontroller.New(fs, git, execadapter.New(), sync, lockadapter.New(), address.Printer{To: os.Stderr}),
 		toolingcontroller.New(fs, execadapter.New(), lockadapter.New(), engineregistry.PublicKeys),
 		runtimecontroller.New(caller, fs, lockadapter.New()),
-		scancontroller.New(fs, vulnadapter.New(execadapter.New(), time.Sleep, log.Printf), time.Now,
+		scancontroller.New(fs, vulnadapter.New(execadapter.New(), time.Sleep, log.Printf), resolver, time.Now,
 			runtime.GOOS+"/"+runtime.GOARCH),
 		os.Exit,
 	)

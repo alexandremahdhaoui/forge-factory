@@ -55,6 +55,13 @@ packages:
     interfaces:
       Scanner:
 
+  github.com/alexandremahdhaoui/forge-factory/internal/controller/resolvecontroller:
+    config:
+      dir: internal/mocks/resolvecontrollermock
+      pkgname: resolvecontrollermock
+    interfaces:
+      Resolver:
+
   github.com/alexandremahdhaoui/forge-factory/internal/controller/scancontroller:
     config:
       dir: internal/mocks/scancontrollermock

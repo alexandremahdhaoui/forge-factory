@@ -47,10 +47,22 @@ type Factory struct {
 }
 
 type Toolchain struct {
-	Binaries []ToolchainBinary      `json:"binaries,omitempty"`
-	Runtimes map[string]RuntimeSpec `json:"runtimes,omitempty"`
-	Satisfy  map[string]string      `json:"satisfy,omitempty"`
-	Image    *ToolchainImage        `json:"image,omitempty"`
+	Binaries  []ToolchainBinary      `json:"binaries,omitempty"`
+	Unchecked []UncheckedProgram     `json:"unchecked,omitempty"`
+	Runtimes  map[string]RuntimeSpec `json:"runtimes,omitempty"`
+	Satisfy   map[string]string      `json:"satisfy,omitempty"`
+	Image     *ToolchainImage        `json:"image,omitempty"`
+}
+
+type UncheckedProgram struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	Reason  string `json:"reason"`
+	Expires string `json:"expires"`
+}
+
+func (u UncheckedProgram) Refusal(now time.Time) string {
+	return Acknowledgement{Expires: u.Expires}.Refusal(now)
 }
 
 type ToolchainImage struct {
@@ -371,6 +383,33 @@ func (f Factory) Validate() error {
 				if f.Register == nil {
 					add("%s: resolves from the register and no register: block is declared", where)
 				}
+			}
+		}
+
+		unchecked := map[string]bool{}
+
+		for i, u := range f.Toolchain.Unchecked {
+			where := fmt.Sprintf("toolchain.unchecked[%d]", i)
+
+			for _, field := range []struct{ key, value string }{
+				{"name", u.Name},
+				{"version", u.Version},
+				{"reason", u.Reason},
+				{"expires", u.Expires},
+			} {
+				if strings.TrimSpace(field.value) == "" {
+					add("%s: %s is missing", where, field.key)
+				}
+			}
+
+			if u.Name != "" && unchecked[u.Name] {
+				add("%s: duplicate program name %q", where, u.Name)
+			}
+
+			unchecked[u.Name] = true
+
+			if _, err := time.Parse("2006-01-02", u.Expires); u.Expires != "" && err != nil {
+				add("%s: expires must be a date, YYYY-MM-DD, got %q", where, u.Expires)
 			}
 		}
 

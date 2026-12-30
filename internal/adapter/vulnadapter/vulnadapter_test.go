@@ -21,6 +21,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/execadapter"
@@ -210,6 +211,32 @@ func TestVersionIsTheFirstLineThatTheProgramPrints(t *testing.T) {
 	got, err := (&quiet{}).adapter(runner).Version(t.Context(), "/w/bwrap")
 	require.NoError(t, err)
 	assert.Equal(t, "bubblewrap 0.13.1", got)
+}
+
+func TestEachForeignCallHasALimitOfTime(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		runner := runnerWithGovulncheck(t)
+		runner.EXPECT().Run(mock.Anything, "", mock.Anything, mock.Anything).
+			RunAndReturn(waitForTheLimit).Once()
+		runner.EXPECT().Run(mock.Anything, "", "govulncheck", "-mode", "binary", "-format", "json", "/w/tool").
+			RunAndReturn(waitForTheLimit).Times(5)
+
+		start := time.Now()
+		_, err := (&quiet{}).adapter(runner).Version(t.Context(), "/w/bwrap")
+		require.ErrorContains(t, err, "did not end within the limit of 10s")
+		assert.Equal(t, 10*time.Second, time.Since(start))
+
+		_, err = (&quiet{}).adapter(runner).Findings(t.Context(), "/w/tool")
+		require.ErrorContains(t, err, "did not end within the limit of 2m0s")
+	})
+}
+
+func waitForTheLimit(ctx context.Context, _, _ string, _ ...string) (execadapter.Result, error) {
+	<-ctx.Done()
+
+	return execadapter.Result{ExitCode: -1}, nil
 }
 
 func TestVersionRefusesAProgramThatNamesNone(t *testing.T) {

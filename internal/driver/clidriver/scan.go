@@ -25,9 +25,9 @@ import (
 )
 
 var (
-	ErrProblems = errors.New("a built program contains a known security problem. " +
-		"Use the newer library in your own program. For the program of somebody else, " +
-		"write the id and a reason below acknowledge of its entry in toolchain.binaries")
+	ErrProblems = errors.New("the scan refuses at least one program, and the lines above name each reason. " +
+		"Use the version that repairs a problem. " +
+		"docs/concepts.md of forge-factory describes the written exceptions in forge-factory.yaml")
 	errScanOffline = fmt.Errorf("scan asks the public list of security problems, so it cannot run with --offline: %w", ErrUsage)
 )
 
@@ -45,7 +45,7 @@ func (d *Driver) runScan(ctx context.Context, f config.Factory, root string) err
 		return err
 	}
 
-	if len(report.Refused) > 0 {
+	if !report.Passes() {
 		return ErrProblems
 	}
 
@@ -55,25 +55,28 @@ func (d *Driver) runScan(ctx context.Context, f config.Factory, root string) err
 func renderScan(report scancontroller.Report) string {
 	var b strings.Builder
 
-	fmt.Fprintf(&b, "scanned %d programs, %d problems without a valid exception\n", report.Programs, len(report.Refused))
+	fmt.Fprintf(&b, "scanned %d programs, %d problems without a valid exception, %d unchecked programs without a valid exception\n",
+		report.Programs, len(report.Refused), len(report.RefusedUnchecked))
 
 	for _, u := range report.Unchecked {
-		fmt.Fprintf(&b, "  nobody checked %s for %s, because it is no Go program: %s\n",
-			u.Program, strings.Join(u.Platforms, " and "), u.Version)
+		fmt.Fprintf(&b, "  nobody checked %s, accepted %s: %s\n",
+			describeUnchecked(u), lastDay(u.Exception.Expires), u.Exception.Reason)
 	}
 
 	for _, p := range report.Accepted {
-		until := "without an end date"
-		if p.Exception.Expires != "" {
-			until = "until " + p.Exception.Expires
-		}
-
 		fmt.Fprintf(&b, "  accepted %s of %s %s in %s %s %s: %s\n",
-			p.Finding.ID, p.Finding.Module, p.Finding.Version, p.Program, p.ProgramVersion, until, p.Exception.Reason)
+			p.Finding.ID, p.Finding.Module, p.Finding.Version, p.Program, p.ProgramVersion,
+			lastDay(p.Exception.Expires), p.Exception.Reason)
 	}
 
-	for _, o := range report.Outdated {
-		fmt.Fprintf(&b, "  %s has no problem %s any more, so delete the exception\n", o.Program, o.ID)
+	for _, line := range report.Outdated {
+		fmt.Fprintf(&b, "  WARN no program needs %s any more, so delete it\n", line)
+	}
+
+	for _, u := range report.RefusedUnchecked {
+		fmt.Fprintf(&b, "  unchecked %s\n", describeUnchecked(u))
+		fmt.Fprintf(&b, "    govulncheck needs the build information of Go, and the file has none that somebody can read\n")
+		fmt.Fprintf(&b, "    %s\n", u.Why)
 	}
 
 	for _, p := range report.Refused {
@@ -93,4 +96,16 @@ func renderScan(report scancontroller.Report) string {
 	}
 
 	return b.String()
+}
+
+func describeUnchecked(u scancontroller.Unchecked) string {
+	return fmt.Sprintf("%s with the version %q for %s", u.Program, u.Version, strings.Join(u.Platforms, " and "))
+}
+
+func lastDay(expires string) string {
+	if expires == "" {
+		return "without an end date"
+	}
+
+	return "until " + expires
 }
