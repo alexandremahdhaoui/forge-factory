@@ -79,8 +79,8 @@ func TestScanPassesAndNamesWhatNobodyCheckedAndWhatIsAccepted(t *testing.T) {
 	require.NoError(t, h.driver.Run(t.Context(), []string{"scan"}))
 	assert.Equal(t, `scanned 4 programs, 0 problems without a valid exception
   nobody checked bwrap for linux/amd64 and linux/arm64, because it is no Go program: bubblewrap 0.13.1
-  accepted GO-1 in lfs v3.8.1 until 2027-03-31: no server
-  accepted GO-2 in lfs v3.8.1 without an end date: no client
+  accepted GO-1 of golang.org/x/net v0.57.0 in lfs v3.8.1 until 2027-03-31: no server
+  accepted GO-2 of golang.org/x/net v0.57.0 in lfs v3.8.1 without an end date: no client
   lfs has no problem GO-3 any more, so delete the exception
 `, h.out.String())
 }

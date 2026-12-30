@@ -68,8 +68,8 @@ func renderScan(report scancontroller.Report) string {
 			until = "until " + p.Exception.Expires
 		}
 
-		fmt.Fprintf(&b, "  accepted %s in %s %s %s: %s\n",
-			p.Finding.ID, p.Program, p.ProgramVersion, until, p.Exception.Reason)
+		fmt.Fprintf(&b, "  accepted %s of %s %s in %s %s %s: %s\n",
+			p.Finding.ID, p.Finding.Module, p.Finding.Version, p.Program, p.ProgramVersion, until, p.Exception.Reason)
 	}
 
 	for _, o := range report.Outdated {

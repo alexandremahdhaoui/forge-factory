@@ -17,6 +17,7 @@ package vulnadapter_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -79,6 +80,22 @@ func TestFindingsNamesOnlyTheProblemsWhoseCodeIsInsideTheProgram(t *testing.T) {
 		ID: "GO-2026-6603", Summary: "memory exhaustion in net/http",
 		Module: "golang.org/x/net", Version: "v0.57.0", FixedIn: "v0.60.0",
 	}}, got)
+}
+
+func TestFindingsComeInTheSameOrderInEachRun(t *testing.T) {
+	t.Parallel()
+
+	const line = `{"finding":{"osv":"%s","trace":[{"module":"%s","function":"f"}]}}`
+
+	stdout := `{"config":{"scan_level":"symbol"}}` +
+		fmt.Sprintf(line, "GO-2", "a") + fmt.Sprintf(line, "GO-1", "b") + fmt.Sprintf(line, "GO-1", "a")
+
+	runner := runnerWithGovulncheck(t)
+	expectScan(runner, execadapter.Result{Stdout: stdout}, nil).Once()
+
+	got, err := (&quiet{}).adapter(runner).Findings(t.Context(), "/w/tool")
+	require.NoError(t, err)
+	assert.Equal(t, []vulnadapter.Finding{{ID: "GO-1", Module: "a"}, {ID: "GO-1", Module: "b"}, {ID: "GO-2", Module: "a"}}, got)
 }
 
 func TestFindingsAsksAgainAfterABrokenConnection(t *testing.T) {

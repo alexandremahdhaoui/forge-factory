@@ -15,6 +15,7 @@
 package vulnadapter
 
 import (
+	"cmp"
 	"context"
 	"debug/buildinfo"
 	"encoding/json"
@@ -201,6 +202,10 @@ func parse(path, out string) ([]Finding, error) {
 	for i := range findings {
 		findings[i].Summary = summaries[findings[i].ID]
 	}
+
+	slices.SortFunc(findings, func(a, b Finding) int {
+		return cmp.Or(cmp.Compare(a.ID, b.ID), cmp.Compare(a.Module, b.Module))
+	})
 
 	return findings, nil
 }
