@@ -394,7 +394,7 @@ func (c *Controller) Lock(ctx context.Context, f config.Factory, root, only stri
 		return Report{}, err
 	}
 
-	if err := c.guardRendered(root, rendered); err != nil {
+	if err := c.guardRendered(ctx, root, rendered); err != nil {
 		return Report{}, err
 	}
 
@@ -591,26 +591,36 @@ func ReadRecord(fs fsadapter.FS, root string) (Record, error) {
 }
 
 func WriteRendered(fs fsadapter.FS, root, path string, data []byte, record Record) (string, error) {
-	if err := writeGuarded(fs, root, path, data, record, nil); err != nil {
+	if _, err := guard(fs, root, path, record, nil); err != nil {
 		return "", err
+	}
+
+	if err := fs.WriteFile(path, data); err != nil {
+		return "", fmt.Errorf("writing %s: %w", path, err)
 	}
 
 	return Digest(data), nil
 }
 
-func writeGuarded(fs fsadapter.FS, root, path string, data []byte, record Record, declared map[string]map[string]string) error {
-	if err := guard(fs, root, path, record, declared); err != nil {
+func (c *Controller) guard(ctx context.Context, root, path string, record Record, declared map[string]map[string]string) error {
+	content, refusal := guard(c.fs, root, path, record, declared)
+	if !errors.Is(refusal, ErrDiffersFromLastRender) {
+		return refusal
+	}
+
+	committed, err := c.digestInGit(ctx, root, relative(root, path))
+	if err != nil {
 		return err
 	}
 
-	if err := fs.WriteFile(path, data); err != nil {
-		return fmt.Errorf("writing %s: %w", path, err)
+	if Digest(content) == committed {
+		return nil
 	}
 
-	return nil
+	return refusal
 }
 
-func guard(fs fsadapter.FS, root, path string, record Record, declared map[string]map[string]string) error {
+func guard(fs fsadapter.FS, root, path string, record Record, declared map[string]map[string]string) ([]byte, error) {
 	recorded := record[relative(root, path)]
 
 	if modules, merged := declared[path]; merged {
@@ -620,47 +630,58 @@ func guard(fs fsadapter.FS, root, path string, record Record, declared map[strin
 	return guardWholeFile(fs, root, path, recorded.SHA256)
 }
 
-func guardWholeFile(fs fsadapter.FS, root, path, recorded string) error {
+func guardWholeFile(fs fsadapter.FS, root, path, recorded string) ([]byte, error) {
 	if recorded == "" {
-		return nil
+		return nil, nil
 	}
 
 	existing, found, err := beforeRendering(fs, path)
-	if err != nil || !found {
-		return err
+	if err != nil || !found || Digest(existing) == recorded {
+		return existing, err
 	}
 
-	if Digest(existing) == recorded {
-		return nil
-	}
-
-	return handEditedError(root, path)
+	return existing, handEditedError(root, path)
 }
 
-func guardDeclaredVersions(fs fsadapter.FS, root, path string, recorded, declared map[string]string) error {
+func guardDeclaredVersions(fs fsadapter.FS, root, path string, recorded, declared map[string]string) ([]byte, error) {
 	if len(recorded) == 0 {
-		return nil
+		return nil, nil
 	}
 
-	onDisk, err := requiresBeforeRendering(fs, path)
+	existing, onDisk, err := requiresBeforeRendering(fs, path)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	var differing []string
+	var older, newer []string
 
 	for _, module := range sortedKeys(recorded) {
-		if differsFromRecordAndDeclaration(module, onDisk, recorded, declared) {
-			differing = append(differing, fmt.Sprintf("  %s: the record holds %s, the copy on disk requires %s",
-				module, recorded[module], onDisk[module]))
+		if !differsFromRecordAndDeclaration(module, onDisk, recorded, declared) {
+			continue
+		}
+
+		line := fmt.Sprintf("  %s: the record holds %s, the copy on disk requires %s, forge-factory.yaml declares %s",
+			module, recorded[module], onDisk[module], declared[module])
+
+		if resolvecontroller.CompareVersions(onDisk[module], declared[module]) < 0 {
+			older = append(older, line)
+		} else {
+			newer = append(newer, line)
 		}
 	}
 
-	if len(differing) == 0 {
-		return nil
-	}
+	rel := relative(root, path)
 
-	return declaredVersionMovedError(root, path, differing)
+	switch {
+	case len(older) > 0:
+		return existing, declaredVersionMovedError(rel, older,
+			"Put the declared version of each module above into "+rel+". A lower declaration would change every member.")
+	case len(newer) > 0:
+		return existing, declaredVersionMovedError(rel, newer,
+			"Raise the declaration of each module above in forge-factory.yaml to the version the copy on disk requires.")
+	default:
+		return existing, nil
+	}
 }
 
 func differsFromRecordAndDeclaration(module string, onDisk, recorded, declared map[string]string) bool {
@@ -670,18 +691,18 @@ func differsFromRecordAndDeclaration(module string, onDisk, recorded, declared m
 	return stillDeclared && required && version != recorded[module] && version != now
 }
 
-func requiresBeforeRendering(fs fsadapter.FS, path string) (map[string]string, error) {
+func requiresBeforeRendering(fs fsadapter.FS, path string) ([]byte, map[string]string, error) {
 	existing, found, err := beforeRendering(fs, path)
 	if err != nil || !found {
-		return nil, err
+		return nil, nil, err
 	}
 
 	onDisk, err := gomod.Requires(string(existing))
 	if err != nil {
-		return nil, fmt.Errorf("reading the declared versions of %s before rendering over it: %w", path, err)
+		return nil, nil, fmt.Errorf("reading the declared versions of %s before rendering over it: %w", path, err)
 	}
 
-	return onDisk, nil
+	return existing, onDisk, nil
 }
 
 func (r rendering) settledNotes(root string, settled Record) []string {
@@ -729,15 +750,15 @@ func beforeRendering(fs fsadapter.FS, path string) ([]byte, bool, error) {
 	return existing, true, nil
 }
 
-func declaredVersionMovedError(root, path string, differing []string) error {
+func declaredVersionMovedError(rel string, differing []string, advice string) error {
 	return fmt.Errorf(
 		"%w: %s\n"+
 			"forge-factory declares the version of each module below. The copy on disk requires a version that is neither the recorded one nor the declared one.\n"+
 			"%s\n"+
 			"Nothing was written.\n"+
-			"Raise the declaration of each module above in forge-factory.yaml to the version the copy on disk requires.\n"+
+			"%s\n"+
 			"Then run: forge-factory sync",
-		ErrDiffersFromLastRender, relative(root, path), strings.Join(differing, "\n"))
+		ErrDiffersFromLastRender, rel, strings.Join(differing, "\n"), advice)
 }
 
 func handEditedError(root, path string) error {
@@ -802,14 +823,14 @@ func WriteRecord(fs fsadapter.FS, root string, paths []string, entries Record) (
 	return target, true, nil
 }
 
-func (c *Controller) guardRendered(root string, rendered rendering) error {
+func (c *Controller) guardRendered(ctx context.Context, root string, rendered rendering) error {
 	record, err := ReadRecord(c.fs, root)
 	if err != nil {
 		return err
 	}
 
 	for _, path := range rendered.generated {
-		if err := guard(c.fs, root, path, record, rendered.declared); err != nil {
+		if err := c.guard(ctx, root, path, record, rendered.declared); err != nil {
 			return err
 		}
 	}
@@ -1201,7 +1222,7 @@ func (c *Controller) renderMembers(
 				}
 
 				if file.Merged {
-					onDisk, err := requiresBeforeRendering(c.fs, file.Path)
+					_, onDisk, err := requiresBeforeRendering(c.fs, file.Path)
 					if err != nil {
 						return rendering{}, err
 					}
@@ -1209,8 +1230,12 @@ func (c *Controller) renderMembers(
 					out.before[file.Path] = onDisk
 				}
 
-				if err := writeGuarded(c.fs, root, file.Path, data, record, out.declared); err != nil {
+				if err := c.guard(ctx, root, file.Path, record, out.declared); err != nil {
 					return rendering{}, err
+				}
+
+				if err := c.fs.WriteFile(file.Path, data); err != nil {
+					return rendering{}, fmt.Errorf("writing %s: %w", file.Path, err)
 				}
 
 				if !file.Merged {

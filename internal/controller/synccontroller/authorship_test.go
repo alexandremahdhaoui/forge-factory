@@ -177,3 +177,75 @@ func TestALockFileAtTheRootThatThePersonChangedIsNamedAndGetsNoDigest(t *testing
 	require.JSONEq(t, `{"version":1,"locks":[{"path":"Cargo.lock"}]}`, h.wrote["/w/.forge/dependency-locks.json"])
 	require.Contains(t, strings.Join(report.Notes, "\n"), "Cargo.lock holds a content")
 }
+
+func theContentOfGit(w *mergedWorkspace, t *testing.T) {
+	t.Helper()
+
+	w.write(t, w.goMod(), w.committed)
+}
+
+func TestAPersonWhoPutsTheContentOfGitBackAsTheNoteSaysGetsTheDeclaredVersionsFromTheNextSync(t *testing.T) {
+	t.Parallel()
+
+	for _, inGit := range []string{"v1.5.0", "v1.6.1"} {
+		t.Run("git holds "+inGit, func(t *testing.T) {
+			t.Parallel()
+
+			w := newMergedWorkspace(t)
+			w.committed = strings.Replace(memberGoModBeforeTheFactory, "yaml v1.5.0", "yaml "+inGit, 1)
+			theContentOfGit(w, t)
+			require.NoError(t, w.sync(t))
+
+			w.write(t, w.goMod(), w.read(t, w.goMod())+lineOfAPerson)
+			report, err := w.c.Lock(t.Context(), parse(t, mergedFactory), w.root, "")
+			require.NoError(t, err)
+			require.Contains(t, strings.Join(report.Notes, "\n"), "put the content of git back")
+
+			theContentOfGit(w, t)
+			require.NoError(t, w.lock(t), "lock accepts the content of git too")
+			require.NoError(t, w.sync(t))
+			require.Contains(t, w.read(t, w.goMod()), "sigs.k8s.io/yaml v1.6.0")
+			require.NotContains(t, w.read(t, w.goMod()), "../another")
+			require.NoError(t, w.lock(t))
+			require.Equal(t, w.digestOfGoMod(t), w.recordedDigestOfGoMod(t))
+		})
+	}
+}
+
+func TestAWholeFileWithTheContentOfGitGetsItsRenderAgain(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.committed = map[string]string{"/w/golden-go/settings.json": "old\n"}
+	h.record = []byte(`{"version":1,"files":[{"path":"golden-go/settings.json","sha256":"` + synccontroller.Digest([]byte("last render\n")) + `"}]}`)
+	h.envrcExists(t, true)
+	h.repos.EXPECT().Identity(mock.Anything).Return(map[string]string{}, nil).Once()
+	h.answers("forge://example.com/lang-go", "language", map[string]any{"language": "go"})
+	h.answers("forge://example.com/lang-go", "render", map[string]any{
+		"files": []map[string]any{{"path": "/w/golden-go/settings.json", "content": "new render\n"}},
+	})
+	h.fs.EXPECT().Exists("/w/golden-go/settings.json").Return(true, nil)
+	h.fs.EXPECT().ReadFile("/w/golden-go/settings.json").Return([]byte("old\n"), nil)
+	h.recordWrites()
+
+	_, err := h.c.Sync(t.Context(), parse(t, factory), "/w", "")
+	require.NoError(t, err)
+	require.Equal(t, "new render\n", h.wrote["/w/golden-go/settings.json"])
+}
+
+func TestAnOlderVersionThatAPersonWroteIsNeverAReasonToLowerTheDeclaration(t *testing.T) {
+	t.Parallel()
+
+	w := syncedMergedWorkspace(t)
+	w.write(t, w.goMod(), strings.Replace(w.read(t, w.goMod()), "yaml v1.6.0", "yaml v1.5.0", 1)+lineOfAPerson)
+
+	err := w.sync(t)
+	require.ErrorIs(t, err, synccontroller.ErrDiffersFromLastRender)
+	require.ErrorContains(t, err, "the copy on disk requires v1.5.0, forge-factory.yaml declares v1.6.0")
+	require.ErrorContains(t, err, "Put the declared version of each module above into golden-go/go.mod.")
+	require.NotContains(t, err.Error(), "Raise the declaration")
+
+	w.replaceInGoMod(t, "yaml v1.5.0", "yaml v1.6.0")
+	require.NoError(t, w.sync(t))
+	require.Contains(t, w.read(t, w.goMod()), "../another", "the line of the person stays")
+}
