@@ -47,22 +47,26 @@ type Factory struct {
 }
 
 type Toolchain struct {
-	Binaries  []ToolchainBinary      `json:"binaries,omitempty"`
-	Unchecked []UncheckedProgram     `json:"unchecked,omitempty"`
-	Runtimes  map[string]RuntimeSpec `json:"runtimes,omitempty"`
-	Satisfy   map[string]string      `json:"satisfy,omitempty"`
-	Image     *ToolchainImage        `json:"image,omitempty"`
+	Binaries     []ToolchainBinary      `json:"binaries,omitempty"`
+	SecurityScan SecurityScan           `json:"securityScan,omitzero"`
+	Runtimes     map[string]RuntimeSpec `json:"runtimes,omitempty"`
+	Satisfy      map[string]string      `json:"satisfy,omitempty"`
+	Image        *ToolchainImage        `json:"image,omitempty"`
 }
 
-type UncheckedProgram struct {
+type SecurityScan struct {
+	Ignore []IgnoredProgram `json:"ignore,omitempty"`
+}
+
+type IgnoredProgram struct {
 	Name    string `json:"name"`
 	Version string `json:"version"`
 	Reason  string `json:"reason"`
 	Expires string `json:"expires"`
 }
 
-func (u UncheckedProgram) Refusal(now time.Time) string {
-	return Acknowledgement{Expires: u.Expires}.Refusal(now)
+func (p IgnoredProgram) Refusal(now time.Time) string {
+	return Acknowledgement{Expires: p.Expires}.Refusal(now)
 }
 
 type ToolchainImage struct {
@@ -386,10 +390,10 @@ func (f Factory) Validate() error {
 			}
 		}
 
-		unchecked := map[string]bool{}
+		ignored := map[string]bool{}
 
-		for i, u := range f.Toolchain.Unchecked {
-			where := fmt.Sprintf("toolchain.unchecked[%d]", i)
+		for i, u := range f.Toolchain.SecurityScan.Ignore {
+			where := fmt.Sprintf("toolchain.securityScan.ignore[%d]", i)
 
 			for _, field := range []struct{ key, value string }{
 				{"name", u.Name},
@@ -402,11 +406,11 @@ func (f Factory) Validate() error {
 				}
 			}
 
-			if u.Name != "" && unchecked[u.Name] {
+			if u.Name != "" && ignored[u.Name] {
 				add("%s: duplicate program name %q", where, u.Name)
 			}
 
-			unchecked[u.Name] = true
+			ignored[u.Name] = true
 
 			if _, err := time.Parse("2006-01-02", u.Expires); u.Expires != "" && err != nil {
 				add("%s: expires must be a date, YYYY-MM-DD, got %q", where, u.Expires)

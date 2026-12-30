@@ -52,7 +52,7 @@ type Unchecked struct {
 	Program   string
 	Version   string
 	Platforms []string
-	Exception config.UncheckedProgram
+	Exception config.IgnoredProgram
 	Why       string
 }
 
@@ -283,21 +283,23 @@ func addProblem(problems []Problem, next Problem) []Problem {
 }
 
 func (c *Controller) decideUnchecked(report *Report, f config.Factory, found []Unchecked) {
-	var entries []config.UncheckedProgram
+	const key = "toolchain.securityScan.ignore"
+
+	var entries []config.IgnoredProgram
 	if f.Toolchain != nil {
-		entries = f.Toolchain.Unchecked
+		entries = f.Toolchain.SecurityScan.Ignore
 	}
 
 	for _, u := range found {
-		i := slices.IndexFunc(entries, func(e config.UncheckedProgram) bool { return e.Name == u.Program })
+		i := slices.IndexFunc(entries, func(e config.IgnoredProgram) bool { return e.Name == u.Program })
 
 		switch {
 		case i < 0:
-			u.Why = "toolchain.unchecked does not name it"
+			u.Why = key + " does not name it"
 		case entries[i].Version != u.Version:
-			u.Why = fmt.Sprintf("the entry in toolchain.unchecked counts for %q only", entries[i].Version)
+			u.Why = fmt.Sprintf("the entry in %s counts for %q only", key, entries[i].Version)
 		case entries[i].Refusal(c.now()) != "":
-			u.Why = "the entry in toolchain.unchecked ended, " + entries[i].Refusal(c.now())
+			u.Why = "the entry in " + key + " ended, " + entries[i].Refusal(c.now())
 		default:
 			u.Exception = entries[i]
 			report.Unchecked = append(report.Unchecked, u)
@@ -310,7 +312,7 @@ func (c *Controller) decideUnchecked(report *Report, f config.Factory, found []U
 
 	for _, e := range entries {
 		if !slices.ContainsFunc(found, func(u Unchecked) bool { return u.Program == e.Name }) {
-			report.Outdated = append(report.Outdated, fmt.Sprintf("the entry %s in toolchain.unchecked", e.Name))
+			report.Outdated = append(report.Outdated, fmt.Sprintf("the entry %s in %s", e.Name, key))
 		}
 	}
 }

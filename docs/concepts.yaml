@@ -65,7 +65,7 @@ concepts:
       have no exception and needs a newer Go.
 
       An exception for a program that nobody can check stands in
-      toolchain.unchecked. govulncheck cannot check a program without the build
+      toolchain.securityScan.ignore. govulncheck cannot check a program without the build
       information of Go, for example a C program or a damaged file. The entry needs
       name, version, reason and expires. The version is the first line that the
       program prints for --version, and the command waits at most 10 seconds for

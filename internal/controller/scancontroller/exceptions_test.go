@@ -224,13 +224,14 @@ func TestAnExceptionOfAProgramDoesNotCoverASecondProgramOfTheSameModule(t *testi
 	assert.False(t, report.Passes())
 }
 
-func unchecked(name, version, expires string) string {
+func ignored(name, version, expires string) string {
 	return `toolchain:
-  unchecked:
-    - name: ` + name + `
-      version: ` + version + `
-      reason: the program is written in C
-      expires: "` + expires + `"
+  securityScan:
+    ignore:
+      - name: ` + name + `
+        version: ` + version + `
+        reason: the program is written in C
+        expires: "` + expires + `"
 `
 }
 
@@ -252,11 +253,11 @@ func TestAProgramThatNobodyCanCheckPassesOnlyWithItsOwnException(t *testing.T) {
 		rest string
 		why  string
 	}{
-		"a valid entry":        {unchecked("bwrap", "bubblewrap 0.13.1", "2027-01-10"), ""},
-		"no entry":             {"", "toolchain.unchecked does not name it"},
-		"an entry for another": {unchecked("other", "bubblewrap 0.13.1", "2027-01-10"), "toolchain.unchecked does not name it"},
-		"another version":      {unchecked("bwrap", "bubblewrap 0.13.0", "2027-01-10"), `counts for "bubblewrap 0.13.0" only`},
-		"after the last day":   {unchecked("bwrap", "bubblewrap 0.13.1", "2027-01-09"), "accepted until 2027-01-09"},
+		"a valid entry":        {ignored("bwrap", "bubblewrap 0.13.1", "2027-01-10"), ""},
+		"no entry":             {"", "toolchain.securityScan.ignore does not name it"},
+		"an entry for another": {ignored("other", "bubblewrap 0.13.1", "2027-01-10"), "toolchain.securityScan.ignore does not name it"},
+		"another version":      {ignored("bwrap", "bubblewrap 0.13.0", "2027-01-10"), `counts for "bubblewrap 0.13.0" only`},
+		"after the last day":   {ignored("bwrap", "bubblewrap 0.13.1", "2027-01-09"), "accepted until 2027-01-09"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -294,7 +295,7 @@ func TestAnUncheckedProgramWithoutAVersionStops(t *testing.T) {
 	scanner.EXPECT().Identify(mock.Anything).Return(vulnadapter.Program{}, false, nil).Twice()
 	scanner.EXPECT().Version(mock.Anything, mock.Anything).Return("", assert.AnError).Once()
 
-	report, err := scan(t, scanner, unchecked("other", "other 1", "2027-03-31"), root)
+	report, err := scan(t, scanner, ignored("other", "other 1", "2027-03-31"), root)
 	require.NoError(t, err)
 	assert.False(t, report.Passes())
 	require.Len(t, report.RefusedUnchecked, 2)
@@ -317,15 +318,15 @@ func TestNoExceptionIsOutdatedWhileNobodyCanCheckAProgram(t *testing.T) {
 	assert.Empty(t, report.Outdated)
 }
 
-func TestAnUncheckedEntryWithoutAProgramIsOutdated(t *testing.T) {
+func TestAnIgnoredEntryWithoutAProgramIsOutdated(t *testing.T) {
 	t.Parallel()
 
 	root := workspace(t, record("lfs", "amd64", "build/bin/lfs"))
 
-	report, err := scan(t, scannerOfLFS(t, root, "v3.8.1"), unchecked("bwrap", "bubblewrap 0.13.1", "2027-03-31"), root)
+	report, err := scan(t, scannerOfLFS(t, root, "v3.8.1"), ignored("bwrap", "bubblewrap 0.13.1", "2027-03-31"), root)
 	require.NoError(t, err)
 	assert.True(t, report.Passes())
-	assert.Equal(t, []string{"the entry bwrap in toolchain.unchecked"}, report.Outdated)
+	assert.Equal(t, []string{"the entry bwrap in toolchain.securityScan.ignore"}, report.Outdated)
 }
 
 func TestScanReadsAFileWithAColonInItsPathLikeTheRelease(t *testing.T) {

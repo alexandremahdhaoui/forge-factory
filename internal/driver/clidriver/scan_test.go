@@ -72,7 +72,7 @@ func TestScanPassesAndNamesWhatNobodyCheckedAndWhatIsAccepted(t *testing.T) {
 		Accepted: []scancontroller.Problem{limited, unlimited},
 		Unchecked: []scancontroller.Unchecked{{
 			Program: "bwrap", Version: "bubblewrap 0.13.1", Platforms: []string{"linux/amd64", "linux/arm64"},
-			Exception: config.UncheckedProgram{Reason: "written in C", Expires: "2027-03-31"},
+			Exception: config.IgnoredProgram{Reason: "written in C", Expires: "2027-03-31"},
 		}},
 		Outdated: []string{"the exception GO-3 for lfs"},
 	}, nil)
@@ -92,14 +92,14 @@ func TestScanFailsForAnUncheckedProgramAndPrintsNoControlCharacter(t *testing.T)
 	h := newHarness(t)
 	h.scans(scancontroller.Report{Programs: 1, RefusedUnchecked: []scancontroller.Unchecked{{
 		Program: "odd", Version: "\x1b[31modd 1\r", Platforms: []string{"linux/amd64"},
-		Why: "toolchain.unchecked does not name it",
+		Why: "toolchain.securityScan.ignore does not name it",
 	}}}, nil)
 
 	require.ErrorIs(t, h.driver.Run(t.Context(), []string{"security-scan"}), clidriver.ErrProblems)
 	assert.Equal(t, `scanned 1 programs, 0 problems without a valid exception, 1 unchecked programs without a valid exception
   unchecked odd with the version "\x1b[31modd 1\r" for linux/amd64
     govulncheck needs the build information of Go, and the file has none that somebody can read
-    toolchain.unchecked does not name it
+    toolchain.securityScan.ignore does not name it
 `, h.out.String())
 }
 
