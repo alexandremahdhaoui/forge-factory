@@ -16,6 +16,7 @@ package rendercontroller_test
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -820,10 +821,14 @@ func TestTheManifestModeIsWhatTheRepoSays(t *testing.T) {
 				"own writes no manifest at all, the others write one")
 
 			if tc.mode == "own" {
+				assert.Empty(t, out.Lockfiles)
+
 				return
 			}
 
 			mod := find(t, out, "go.mod")
+			assert.Equal(t, []string{mod.Path, filepath.Join(filepath.Dir(mod.Path), "go.sum")}, out.Lockfiles,
+				"the lock records the digest of go.mod too, because go mod tidy changes both files")
 			assert.Equal(t, tc.gitignore, mod.Gitignore)
 
 			if tc.gitignore == "" {
