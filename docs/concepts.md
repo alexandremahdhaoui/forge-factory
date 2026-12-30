@@ -14,9 +14,18 @@ forge-factory owns what a workspace is made of and what version everything agree
 | `bump <dependency> <version>` | Rewrite one version line in the root forge-factory.yaml and in its source, then sync |
 | `checkout <revision>` | Read a revision from the state engine, put every member on its SHA, then sync |
 | `status` | Report what on disk disagrees with the factory |
+| `scan` | Look for known security problems in the built programs of every member |
 | `validate` | Parse the factory and print what it declares |
 
 ## Concepts
+
+### The security scan
+
+forge-factory scan fails when a built program contains the code of a known security problem and no exception names the problem.
+
+scan reads the artifact store of every member and takes each program that a build recorded for a platform. scan starts govulncheck for every Go program, so toolchain.binaries must name govulncheck. govulncheck reads the public list of problems at https://vuln.go.dev and needs the network. scan asks at most 5 times when govulncheck fails.
+An exception stands below acknowledge of an entry in toolchain.binaries. An exception counts for one id, for the version of this entry, and until the last day in expires. An exception without expires has no end. scan names each exception whose problem is gone.
+scan names each program that is no Go program together with the first line of its answer to --version, because nobody checked this program. Such a program does not stop the scan.
 
 ### The register
 

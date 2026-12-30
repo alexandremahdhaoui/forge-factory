@@ -112,7 +112,7 @@ func TestAnAddReportThatCannotBePrintedIsAnError(t *testing.T) {
 	h.reads(factory)
 	h.add.EXPECT().Add(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(added, nil).Once()
 
-	driver := clidriver.New(brokenWriter{}, h.fs, h.clone, h.add, h.copies, h.sync, h.revise, h.state, nil, nil, nil, func(int) {})
+	driver := clidriver.New(brokenWriter{}, h.fs, h.clone, h.add, h.copies, h.sync, h.revise, h.state, nil, nil, nil, nil, func(int) {})
 
 	require.ErrorIs(t, driver.Run(t.Context(), []string{"add", "golden-two", "git@x:y.git"}), assert.AnError)
 }

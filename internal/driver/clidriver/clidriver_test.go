@@ -40,6 +40,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/revisioncontrollermock"
 	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/runcontrollermock"
 	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/runtimecontrollermock"
+	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/scancontrollermock"
 	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/statuscontrollermock"
 	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/synccontrollermock"
 	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/toolingcontrollermock"
@@ -75,6 +76,7 @@ type harness struct {
 	runner   *runcontrollermock.MockRunner
 	tooling  *toolingcontrollermock.MockApplier
 	runtimes *runtimecontrollermock.MockProvisioner
+	scan     *scancontrollermock.MockScanner
 	driver   *clidriver.Driver
 	wrote    string
 	exitCode *int
@@ -95,9 +97,10 @@ func newHarness(t *testing.T) *harness {
 		runner:   runcontrollermock.NewMockRunner(t),
 		tooling:  toolingcontrollermock.NewMockApplier(t),
 		runtimes: runtimecontrollermock.NewMockProvisioner(t),
+		scan:     scancontrollermock.NewMockScanner(t),
 	}
 
-	h.driver = clidriver.New(h.out, h.fs, h.clone, h.add, h.copies, h.sync, h.revise, h.state, h.runner, h.tooling, h.runtimes,
+	h.driver = clidriver.New(h.out, h.fs, h.clone, h.add, h.copies, h.sync, h.revise, h.state, h.runner, h.tooling, h.runtimes, h.scan,
 		func(code int) {
 			if h.exitCode != nil {
 				*h.exitCode = code
@@ -643,7 +646,7 @@ func TestAReportThatCannotBePrintedIsAnError(t *testing.T) {
 	driver := clidriver.New(brokenWriter{}, fs,
 		clonecontrollermock.NewMockCloner(t), addcontrollermock.NewMockAdder(t),
 		copiescontrollermock.NewMockKeeper(t), synccontrollermock.NewMockSyncer(t), revisioncontrollermock.NewMockReviser(t),
-		statuscontrollermock.NewMockStater(t), nil, nil, nil, func(int) {})
+		statuscontrollermock.NewMockStater(t), nil, nil, nil, nil, func(int) {})
 
 	err := driver.Run(t.Context(), []string{"validate"})
 	require.ErrorIs(t, err, assert.AnError)
@@ -705,7 +708,7 @@ func TestALockReportThatCannotBePrintedIsAnError(t *testing.T) {
 		clonecontrollermock.NewMockCloner(t), addcontrollermock.NewMockAdder(t),
 		copiescontrollermock.NewMockKeeper(t), sync,
 		revisioncontrollermock.NewMockReviser(t), statuscontrollermock.NewMockStater(t),
-		nil, nil, nil, func(int) {})
+		nil, nil, nil, nil, func(int) {})
 
 	err := driver.Run(t.Context(), []string{"lock"})
 	require.ErrorIs(t, err, assert.AnError)

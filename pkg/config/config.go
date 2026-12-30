@@ -97,6 +97,23 @@ type Acknowledgement struct {
 	Expires string `json:"expires,omitempty"`
 }
 
+func (a Acknowledgement) Refusal(now time.Time) string {
+	if a.Expires == "" {
+		return ""
+	}
+
+	lastDay, err := time.Parse("2006-01-02", a.Expires)
+	if err != nil {
+		return fmt.Sprintf("expires %q is not a date, YYYY-MM-DD", a.Expires)
+	}
+
+	if now.After(lastDay.AddDate(0, 0, 1)) {
+		return "accepted until " + a.Expires
+	}
+
+	return ""
+}
+
 func (d DependencySpec) FromRegister() bool {
 	return d.Version == ""
 }

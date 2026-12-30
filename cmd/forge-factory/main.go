@@ -18,8 +18,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/engineadapter"
@@ -28,6 +30,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/gitadapter"
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/lockadapter"
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/repoadapter"
+	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/vulnadapter"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/addcontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/clonecontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/copiescontroller"
@@ -35,6 +38,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/revisioncontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/runcontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/runtimecontroller"
+	"github.com/alexandremahdhaoui/forge-factory/internal/controller/scancontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/statuscontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/synccontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/toolingcontroller"
@@ -86,6 +90,8 @@ func run(ctx context.Context, args []string) error {
 		runcontroller.New(fs, git, execadapter.New(), sync, lockadapter.New(), address.Printer{To: os.Stderr}),
 		toolingcontroller.New(fs, execadapter.New(), lockadapter.New(), engineregistry.PublicKeys),
 		runtimecontroller.New(caller, fs, lockadapter.New()),
+		scancontroller.New(fs, vulnadapter.New(execadapter.New(), time.Sleep, log.Printf), time.Now,
+			runtime.GOOS+"/"+runtime.GOARCH),
 		os.Exit,
 	)
 

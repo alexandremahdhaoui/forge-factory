@@ -48,6 +48,20 @@ packages:
     interfaces:
       FS:
 
+  github.com/alexandremahdhaoui/forge-factory/internal/adapter/vulnadapter:
+    config:
+      dir: internal/mocks/vulnadaptermock
+      pkgname: vulnadaptermock
+    interfaces:
+      Scanner:
+
+  github.com/alexandremahdhaoui/forge-factory/internal/controller/scancontroller:
+    config:
+      dir: internal/mocks/scancontrollermock
+      pkgname: scancontrollermock
+    interfaces:
+      Scanner:
+
   github.com/alexandremahdhaoui/forge-factory/internal/adapter/repoadapter:
     config:
       dir: internal/mocks/repoadaptermock

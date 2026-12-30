@@ -28,16 +28,6 @@ import (
 	"github.com/alexandremahdhaoui/forge-factory/pkg/config"
 )
 
-// advisoryGate decides what a finding does to a resolution.
-//
-// A finding blocks. Nothing else does. A package the feed has never heard of,
-// or one it could not be asked about, warns and carries its reason - refusing
-// to build because a feed was down protects nobody, and the previous
-// behaviour of recording those as clean is what let 56 packages go unchecked
-// without anyone noticing.
-//
-// The way past a finding is to name it. That is a decision somebody makes on
-// purpose and a reviewer can see, and naming one id does not accept the next.
 type advisoryGate struct {
 	language string
 	name     string
@@ -45,28 +35,18 @@ type advisoryGate struct {
 	acks     []config.Acknowledgement
 	now      time.Time
 
-	// modules are the member repos that receive this dependency, and reach
-	// asks whether any of their builds contains the vulnerable code. Both
-	// are optional: with no engine provisioned the error carries one line
-	// fewer.
 	modules []string
 	reach   reachability
 	ctx     context.Context //nolint:containedctx // the gate is built per resolution
 }
 
-// decide answers the notes a resolution carries and, when it must stop, why.
 func (g advisoryGate) decide() ([]string, error) {
 	var notes []string
 
-	// Nothing was measured. Say which kind of nothing, and continue.
 	if note := g.unmeasuredNote(); note != "" {
 		notes = append(notes, note)
 	}
 
-	// A record can be wrong in ways the schema forbids and nothing here
-	// checked: the quiet way past this gate was to delete the advisory block
-	// while leaving outcome: findings and a non-zero vector behind. Removing
-	// the whole track file fails loud; removing the block did not.
 	if err := g.contradiction(); err != nil {
 		return notes, err
 	}
@@ -91,29 +71,9 @@ func (g advisoryGate) decide() ([]string, error) {
 			continue
 		}
 
-		if ack.Expires == "" {
-			continue
+		if why := ack.Refusal(g.now); why != "" {
+			expired = append(expired, fmt.Sprintf("%s (%s)", id, why))
 		}
-
-		at, err := time.Parse("2006-01-02", ack.Expires)
-		if err != nil {
-			// A date nobody can read is not a date. Treating it as "never
-			// expires" made a typo into a permanent acceptance, silently -
-			// which is the opposite of what an expiry is for.
-			expired = append(expired,
-				fmt.Sprintf("%s (expires %q is not a date, YYYY-MM-DD)", id, ack.Expires))
-
-			continue
-		}
-
-		// The named date is included. "accepted until 2026-08-21" plainly
-		// means through that day, and time.Parse gives midnight, so the
-		// acknowledgement used to die a day before the date it named.
-		if !g.now.After(at.AddDate(0, 0, 1)) {
-			continue
-		}
-
-		expired = append(expired, fmt.Sprintf("%s (accepted until %s)", id, ack.Expires))
 	}
 
 	sort.Strings(unacknowledged)
@@ -126,10 +86,6 @@ func (g advisoryGate) decide() ([]string, error) {
 	return notes, fmt.Errorf("%w\n%s", ErrAdvisory, g.report(unacknowledged, expired))
 }
 
-// contradiction refuses a record whose own fields disagree. The register
-// writes these files and its schema forbids each of these shapes, but a
-// consumer that trusts a shared file to be well formed is a consumer that
-// can be walked past by editing it.
 func (g advisoryGate) contradiction() error {
 	counted := g.track.Vulns.Critical + g.track.Vulns.High +
 		g.track.Vulns.Medium + g.track.Vulns.Low
@@ -160,12 +116,7 @@ func (g advisoryGate) contradiction() error {
 	return nil
 }
 
-// unmeasuredNote says, in words, why a package carries no findings when
-// nothing was actually asked about it.
 func (g advisoryGate) unmeasuredNote() string {
-	// A proof-published internal entry was never asked about at all: the
-	// register recorded the proving revision and no outcome. Same rule as
-	// not-found and unreachable - unexamined is not safe, and it is said.
 	if string(g.track.Outcome) == "" {
 		return fmt.Sprintf("%s:%s %s entered by proof and carries no advisory "+
 			"measurement - unexamined, not known to be safe.",
@@ -179,10 +130,6 @@ func (g advisoryGate) unmeasuredNote() string {
 			reason = *g.track.Reason
 		}
 
-		// One tight line. The register's own reason is a sentence of its own
-		// and repeating it inside a second sentence produced a paragraph per
-		// package - 56 of them on this workspace, which nobody reads, which
-		// is the same failure this note exists to prevent.
 		return fmt.Sprintf("%s:%s %s is unexamined, not known to be safe. %s",
 			g.language, g.name, g.track.Current, sentence(reason))
 	}
@@ -190,9 +137,6 @@ func (g advisoryGate) unmeasuredNote() string {
 	return ""
 }
 
-// deadAcknowledgements names an acceptance that has outlived its finding, the
-// same way a dead soft pin is named. An accepted risk that no longer exists
-// is a line nobody will remove unless something says so.
 func (g advisoryGate) deadAcknowledgements() []string {
 	live := map[string]bool{}
 
@@ -218,8 +162,6 @@ func (g advisoryGate) deadAcknowledgements() []string {
 	return notes
 }
 
-// report is the whole answer, in the order a person acts on it: what is
-// wrong, then the ways out, best first.
 func (g advisoryGate) report(unacknowledged, expired []string) string {
 	adv := g.track.Advisory
 
@@ -231,8 +173,6 @@ func (g advisoryGate) report(unacknowledged, expired []string) string {
 		"A pin cannot silence this.\n\n",
 		g.language, g.name, g.track.Current, total)
 
-	// Asked only here, on the path that is already about to fail. A green
-	// resolution never pays for it.
 	reached := g.reach.lines(g.ctx, g.modules, unacknowledged, deref(adv.AffectedImports))
 
 	for _, id := range unacknowledged {
@@ -258,8 +198,6 @@ func (g advisoryGate) report(unacknowledged, expired []string) string {
 
 	b.WriteString("\nHow to proceed, best first:\n\n")
 
-	// The fix comes from the record, never from a sentence we wrote. This
-	// line used to read "no fix upstream" whether or not anyone had looked.
 	if fixes := deref(adv.FixedIn); len(fixes) > 0 {
 		fmt.Fprintf(&b, "  1. upgrade. The feed names %s as fixing this. If the register is\n"+
 			"     behind, run its pipeline; if a pin is holding you here, raise it.\n",
@@ -283,8 +221,6 @@ func (g advisoryGate) report(unacknowledged, expired []string) string {
 	return b.String()
 }
 
-// sentence trims a reason to one clause and punctuates it once. The register
-// writes a full sentence; two of them run together read as a stutter.
 func sentence(reason string) string {
 	if reason == "" {
 		return "The register does not say why."
@@ -296,10 +232,6 @@ func sentence(reason string) string {
 
 	reason = strings.TrimSpace(strings.TrimRight(reason, ". "))
 
-	// A reason that was only punctuation and spaces is empty by now. Slicing
-	// it crashed the whole sync with a stack trace; and slicing a byte off a
-	// multi-byte first rune corrupted it. Neither is a thing to do to
-	// somebody's build because a register record was sloppy.
 	if reason == "" {
 		return "The register does not say why."
 	}
@@ -325,8 +257,6 @@ func deref(in *[]string) []string {
 	return *in
 }
 
-// stripNotes takes the ids back out of the expired lines, which carry their
-// dates for the human but must not carry them into the yaml.
 func stripNotes(in []string) []string {
 	out := make([]string, 0, len(in))
 
