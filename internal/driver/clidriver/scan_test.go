@@ -49,7 +49,7 @@ func TestScanFailsAndNamesEachProblemWithTheVersionThatRepairsIt(t *testing.T) {
 		problem("GO-2", "", ""),
 	}}, nil)
 
-	require.ErrorIs(t, h.driver.Run(t.Context(), []string{"scan"}), clidriver.ErrProblems)
+	require.ErrorIs(t, h.driver.Run(t.Context(), []string{"security-scan"}), clidriver.ErrProblems)
 	assert.Equal(t, `scanned 2 programs, 2 problems without a valid exception, 0 unchecked programs without a valid exception
   problem GO-1 in lfs v3.8.1 for linux/amd64 and linux/arm64: server crash
     the program contains golang.org/x/net v0.57.0, v0.60.0 repairs it
@@ -77,7 +77,7 @@ func TestScanPassesAndNamesWhatNobodyCheckedAndWhatIsAccepted(t *testing.T) {
 		Outdated: []string{"the exception GO-3 for lfs"},
 	}, nil)
 
-	require.NoError(t, h.driver.Run(t.Context(), []string{"scan"}))
+	require.NoError(t, h.driver.Run(t.Context(), []string{"security-scan"}))
 	assert.Equal(t, `scanned 4 programs, 0 problems without a valid exception, 0 unchecked programs without a valid exception
   nobody checked bwrap with the version "bubblewrap 0.13.1" for linux/amd64 and linux/arm64, accepted until 2027-03-31: written in C
   accepted GO-1 of golang.org/x/net v0.57.0 in lfs v3.8.1 until 2027-03-31: no server
@@ -95,7 +95,7 @@ func TestScanFailsForAnUncheckedProgramAndPrintsNoControlCharacter(t *testing.T)
 		Why: "toolchain.unchecked does not name it",
 	}}}, nil)
 
-	require.ErrorIs(t, h.driver.Run(t.Context(), []string{"scan"}), clidriver.ErrProblems)
+	require.ErrorIs(t, h.driver.Run(t.Context(), []string{"security-scan"}), clidriver.ErrProblems)
 	assert.Equal(t, `scanned 1 programs, 0 problems without a valid exception, 1 unchecked programs without a valid exception
   unchecked odd with the version "\x1b[31modd 1\r" for linux/amd64
     govulncheck needs the build information of Go, and the file has none that somebody can read
@@ -109,7 +109,7 @@ func TestScanReportsAFailure(t *testing.T) {
 	h := newHarness(t)
 	h.scans(scancontroller.Report{}, assert.AnError)
 
-	require.ErrorIs(t, h.driver.Run(t.Context(), []string{"scan"}), assert.AnError)
+	require.ErrorIs(t, h.driver.Run(t.Context(), []string{"security-scan"}), assert.AnError)
 }
 
 func TestScanRefusesOffline(t *testing.T) {
@@ -118,5 +118,7 @@ func TestScanRefusesOffline(t *testing.T) {
 	h := newHarness(t)
 	h.reads(factory)
 
-	require.ErrorIs(t, h.driver.Run(t.Context(), []string{"scan", "--offline"}), clidriver.ErrUsage)
+	err := h.driver.Run(t.Context(), []string{"security-scan", "--offline"})
+	require.ErrorIs(t, err, clidriver.ErrUsage)
+	require.ErrorContains(t, err, "security-scan asks the public list of security problems")
 }

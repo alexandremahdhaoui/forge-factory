@@ -12,7 +12,7 @@ forge-factory add my-tool git@github.com:me/my-tool.git go
 forge-factory add my-state git@github.com:me/my-state.git
 forge-factory bump go:github.com/stretchr/testify v1.12.0
 forge-factory status
-forge-factory scan
+forge-factory security-scan
 ```
 
 `docs/concepts.md` is the reference and `docs/decisions.md` holds the closed

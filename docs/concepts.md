@@ -14,20 +14,20 @@ forge-factory owns what a workspace is made of and what version everything agree
 | `bump <dependency> <version>` | Rewrite one version line in the root forge-factory.yaml and in its source, then sync |
 | `checkout <revision>` | Read a revision from the state engine, put every member on its SHA, then sync |
 | `status` | Report what on disk disagrees with the factory |
-| `scan` | Look for known security problems in the built programs of every member |
+| `security-scan` | Look for known security problems in the built programs of every member |
 | `validate` | Parse the factory and print what it declares |
 
 ## Concepts
 
 ### The security scan
 
-forge-factory scan fails when a built program contains the code of a known security problem, or when nobody can check a built program. Only a written exception in forge-factory.yaml lets such a program pass.
+forge-factory security-scan fails when a built program contains the code of a known security problem, or when nobody can check a built program. Only a written exception in forge-factory.yaml lets such a program pass.
 
-scan reads the artifact store of every member and takes each program that a build recorded for a platform. scan starts govulncheck for every Go program, so toolchain.binaries must name govulncheck. govulncheck reads the public list of problems at https://vuln.go.dev and needs the network. scan asks at most 5 times when govulncheck fails, and each try ends after 2 minutes.
+The command reads the artifact store of every member and takes each program that a build recorded for a platform. The command starts govulncheck for every Go program, so toolchain.binaries must name govulncheck. govulncheck reads the public list of problems at https://vuln.go.dev and needs the network. The command asks at most 5 times when govulncheck fails, and each try ends after 2 minutes.
 An exception for a known problem stands below acknowledge. An exception counts for one id and until the last day in expires, and an exception without expires has no end. Below an entry of toolchain.binaries, the exception counts for this program in the version of the entry. Below an entry of dependencies.go, the exception counts for every program that holds this library in the version that sync resolves.
 The key acknowledge below dependencies.go works only for a library whose version comes from the register. A problem in the standard library of Go can have no exception and needs a newer Go.
-An exception for a program that nobody can check stands in toolchain.unchecked. govulncheck cannot check a program without the build information of Go, for example a C program or a damaged file. The entry needs name, version, reason and expires. The version is the first line that the program prints for --version, and scan waits at most 10 seconds for this line.
-scan names every program that passes only because of an exception, together with the reason and the last day. scan warns about each exception that no program and no sync needs any more.
+An exception for a program that nobody can check stands in toolchain.unchecked. govulncheck cannot check a program without the build information of Go, for example a C program or a damaged file. The entry needs name, version, reason and expires. The version is the first line that the program prints for --version, and the command waits at most 10 seconds for this line.
+The command names every program that passes only because of an exception, together with the reason and the last day. The command warns about each exception that no program and no sync needs any more.
 
 ### The register
 

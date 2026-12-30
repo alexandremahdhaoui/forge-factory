@@ -47,7 +47,7 @@ const DefaultPath = "forge-factory.yaml"
 
 var (
 	ErrUsage = errors.New(
-		"usage: forge-factory <clone|sync|lock|take|add|bump|checkout|status|scan|validate|run|bootstrap|cache> [args] " +
+		"usage: forge-factory <clone|sync|lock|take|add|bump|checkout|status|security-scan|validate|run|bootstrap|cache> [args] " +
 			"[--config path] [--root dir] [--offline] [--register-head]")
 	ErrDrift = errors.New("the workspace disagrees with the factory")
 
@@ -131,7 +131,7 @@ func (d *Driver) Run(ctx context.Context, args []string) error {
 		return d.runTake(ctx, f, path, root, rest)
 	case "status":
 		return d.runStatus(ctx, f, root)
-	case "scan":
+	case "security-scan":
 		return d.runScan(ctx, f, root)
 	case "add":
 		return d.runAdd(ctx, f, path, root, rest)
@@ -917,7 +917,7 @@ Workspace:
   take <file>                  Give a hand edited rendered file back to the
                                factory: copy it to <file>.bak, then sync
   status                       Members, versions, pins and freshness at a glance
-  scan                         Look for known security problems in the built
+  security-scan                Look for known security problems in the built
                                programs of every member
   validate                     Describe what the factory file declares
 

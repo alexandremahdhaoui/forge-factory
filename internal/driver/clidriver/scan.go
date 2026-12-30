@@ -25,10 +25,10 @@ import (
 )
 
 var (
-	ErrProblems = errors.New("the scan refuses at least one program, and the lines above name each reason. " +
+	ErrProblems = errors.New("the security scan refuses at least one program, and the lines above name each reason. " +
 		"Use the version that repairs a problem. " +
 		"docs/concepts.md of forge-factory describes the written exceptions in forge-factory.yaml")
-	errScanOffline = fmt.Errorf("scan asks the public list of security problems, so it cannot run with --offline: %w", ErrUsage)
+	errScanOffline = fmt.Errorf("security-scan asks the public list of security problems, so it cannot run with --offline: %w", ErrUsage)
 )
 
 func (d *Driver) runScan(ctx context.Context, f config.Factory, root string) error {
