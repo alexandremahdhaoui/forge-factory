@@ -198,7 +198,7 @@ func (c *Controller) Sync(ctx context.Context, f config.Factory, root, only stri
 
 	lockErr := c.lock(ctx, rendered.settling, &report)
 
-	settled, err := c.recordOnDisk(root, rendered.readBack(), rendered.declared)
+	settled, err := c.recordOnDisk(root, rendered.readBack(), rendered)
 	if err != nil {
 		return Report{}, err
 	}
@@ -400,7 +400,7 @@ func (c *Controller) Lock(ctx context.Context, f config.Factory, root, only stri
 
 	lockErr := c.lock(ctx, rendered.commands, &report)
 
-	entries, err := c.recordOnDisk(root, rendered.generated, rendered.declared)
+	entries, err := c.recordOnDisk(root, rendered.generated, rendered)
 	if err != nil {
 		return Report{}, err
 	}
@@ -496,15 +496,19 @@ func pinnedModules(declared []config.Repo, resolved []repoWire) ([]Module, error
 const GeneratedManifestPath = ".forge/factory-generated.json"
 
 func (c *Controller) writeIfChanged(target string, data []byte) (bool, error) {
-	if existing, err := c.fs.ReadFile(target); err == nil && bytes.Equal(existing, data) {
+	return writeIfChanged(c.fs, target, data)
+}
+
+func writeIfChanged(fs fsadapter.FS, target string, data []byte) (bool, error) {
+	if existing, err := fs.ReadFile(target); err == nil && bytes.Equal(existing, data) {
 		return false, nil
 	}
 
-	if err := c.fs.MkdirAll(filepath.Dir(target)); err != nil {
+	if err := fs.MkdirAll(filepath.Dir(target)); err != nil {
 		return false, err
 	}
 
-	if err := c.fs.WriteFile(target, data); err != nil {
+	if err := fs.WriteFile(target, data); err != nil {
 		return false, err
 	}
 
@@ -512,8 +516,8 @@ func (c *Controller) writeIfChanged(target string, data []byte) (bool, error) {
 }
 
 type lockManifest struct {
-	Version int          `json:"version"`
-	Locks   []lockedFile `json:"locks"`
+	Version int            `json:"version"`
+	Locks   []RenderedFile `json:"locks"`
 }
 
 type generatedManifest struct {
@@ -522,9 +526,10 @@ type generatedManifest struct {
 }
 
 type RenderedFile struct {
-	Path     string            `json:"path"`
-	SHA256   string            `json:"sha256,omitempty"`
-	Versions map[string]string `json:"versions,omitempty"`
+	Path      string            `json:"path"`
+	SHA256    string            `json:"sha256,omitempty"`
+	GitSHA256 string            `json:"gitSha256,omitempty"`
+	Versions  map[string]string `json:"versions,omitempty"`
 }
 
 func (f *RenderedFile) UnmarshalJSON(raw []byte) error {
@@ -812,7 +817,7 @@ func (c *Controller) guardRendered(root string, rendered rendering) error {
 	return nil
 }
 
-func (c *Controller) recordOnDisk(root string, paths []string, declared map[string]map[string]string) (Record, error) {
+func (c *Controller) recordOnDisk(root string, paths []string, rendered rendering) (Record, error) {
 	out := Record{}
 
 	for _, path := range paths {
@@ -830,7 +835,7 @@ func (c *Controller) recordOnDisk(root string, paths []string, declared map[stri
 			return nil, fmt.Errorf("reading %s as the lock left it: %w", path, err)
 		}
 
-		entry, err := entryOf(path, raw, declared)
+		entry, err := rendered.entryOf(path, raw)
 		if err != nil {
 			return nil, err
 		}
@@ -841,10 +846,10 @@ func (c *Controller) recordOnDisk(root string, paths []string, declared map[stri
 	return out, nil
 }
 
-func entryOf(path string, raw []byte, declared map[string]map[string]string) (RenderedFile, error) {
-	modules, merged := declared[path]
+func (r rendering) entryOf(path string, raw []byte) (RenderedFile, error) {
+	modules, merged := r.declared[path]
 	if !merged {
-		return RenderedFile{SHA256: Digest(raw)}, nil
+		return r.entry(path, raw), nil
 	}
 
 	requires, err := gomod.Requires(string(raw))
@@ -876,31 +881,20 @@ func (c *Controller) recordGenerated(root string, paths []string, entries Record
 	return nil
 }
 
-type lockedFile struct {
-	Path   string `json:"path"`
-	SHA256 string `json:"sha256"`
-}
-
 func (c *Controller) recordLockfiles(root, only string, rendered rendering, report *Report) error {
-	manifest := lockManifest{Version: 1, Locks: []lockedFile{}}
+	locks := Record{}
 
 	partial := only != "" || len(rendered.carried) > 0
 
-	for path, digest := range rendered.locksBefore {
+	for path, lock := range rendered.locksBefore {
 		if partial && !slices.Contains(rendered.lockfiles, filepath.Join(root, filepath.FromSlash(path))) {
-			manifest.Locks = append(manifest.Locks, lockedFile{Path: path, SHA256: digest})
+			locks[path] = lock
 		}
 	}
 
+	report.Notes = append(report.Notes, rendered.notesOnUnknownFiles(root)...)
+
 	for _, path := range rendered.lockfiles {
-		if rendered.changedByAPerson[path] {
-			report.Notes = append(report.Notes, fmt.Sprintf(
-				"%s holds a change that git does not hold and that forge-factory did not write; commit it, or put the content of git back",
-				relative(root, path)))
-
-			continue
-		}
-
 		exists, err := c.fs.Exists(path)
 		if err != nil {
 			return fmt.Errorf("recording lockfile %s: %w", path, err)
@@ -918,34 +912,41 @@ func (c *Controller) recordLockfiles(root, only string, rendered rendering, repo
 			return fmt.Errorf("recording lockfile %s: %w", path, err)
 		}
 
-		sum := sha256.Sum256(raw)
-		manifest.Locks = append(manifest.Locks, lockedFile{
-			Path:   relative(root, path),
-			SHA256: hex.EncodeToString(sum[:]),
-		})
+		locks[relative(root, path)] = rendered.entry(path, raw)
 	}
 
-	sort.Slice(manifest.Locks, func(i, j int) bool {
-		return manifest.Locks[i].Path < manifest.Locks[j].Path
-	})
-
-	raw, err := json.MarshalIndent(manifest, "", "  ")
+	changed, err := WriteLocks(c.fs, root, locks)
 	if err != nil {
-		return fmt.Errorf("recording lockfiles: %w", err)
-	}
-
-	target := filepath.Join(root, filepath.FromSlash(LockManifestPath))
-
-	changed, err := c.writeIfChanged(target, append(raw, '\n'))
-	if err != nil {
-		return fmt.Errorf("recording lockfiles: %w", err)
+		return err
 	}
 
 	if changed {
-		report.Written = append(report.Written, target)
+		report.Written = append(report.Written, filepath.Join(root, filepath.FromSlash(LockManifestPath)))
 	}
 
 	return nil
+}
+
+func WriteLocks(fs fsadapter.FS, root string, locks Record) (bool, error) {
+	manifest := lockManifest{Version: 1, Locks: []RenderedFile{}}
+
+	for _, path := range sortedKeys(locks) {
+		lock := locks[path]
+		lock.Path = path
+		manifest.Locks = append(manifest.Locks, lock)
+	}
+
+	raw, err := json.MarshalIndent(manifest, "", "  ")
+	if err != nil {
+		return false, fmt.Errorf("recording lockfiles: %w", err)
+	}
+
+	changed, err := writeIfChanged(fs, filepath.Join(root, filepath.FromSlash(LockManifestPath)), append(raw, '\n'))
+	if err != nil {
+		return false, fmt.Errorf("recording lockfiles: %w", err)
+	}
+
+	return changed, nil
 }
 
 func (c *Controller) Take(root, file string) (TakeReport, error) {
@@ -1060,7 +1061,7 @@ func (c *Controller) renderMembers(
 		return rendering{}, err
 	}
 
-	locksBefore, err := readLocks(c.fs, root)
+	locksBefore, err := ReadLocks(c.fs, root)
 	if err != nil {
 		return rendering{}, err
 	}
@@ -1071,8 +1072,8 @@ func (c *Controller) renderMembers(
 		declared: map[string]map[string]string{},
 		before:   map[string]map[string]string{},
 
-		locksBefore:      locksBefore,
-		changedByAPerson: map[string]bool{},
+		locksBefore: locksBefore,
+		origins:     map[string]origin{},
 	}
 
 	for _, language := range f.Languages() {
@@ -1158,6 +1159,18 @@ func (c *Controller) renderMembers(
 
 			if file.Merged {
 				out.declared[file.Path] = deps
+
+				continue
+			}
+
+			if write {
+				out.origins[file.Path], err = c.originOfARender(ctx, root, file.Path)
+			} else {
+				out.origins[file.Path], err = c.originOf(ctx, root, file.Path, record[relative(root, file.Path)])
+			}
+
+			if err != nil {
+				return rendering{}, err
 			}
 		}
 
@@ -1166,7 +1179,7 @@ func (c *Controller) renderMembers(
 				continue
 			}
 
-			if out.changedByAPerson[lf], err = c.changedByAPerson(ctx, root, lf, locksBefore); err != nil {
+			if out.origins[lf], err = c.originOf(ctx, root, lf, locksBefore[relative(root, lf)]); err != nil {
 				return rendering{}, err
 			}
 
@@ -1201,7 +1214,7 @@ func (c *Controller) renderMembers(
 				}
 
 				if !file.Merged {
-					out.digests[relative(root, file.Path)] = RenderedFile{SHA256: Digest(data)}
+					out.digests[relative(root, file.Path)] = out.entry(file.Path, data)
 				}
 
 				report.Written = append(report.Written, file.Path)
@@ -1241,8 +1254,8 @@ type rendering struct {
 	declared  map[string]map[string]string
 	before    map[string]map[string]string
 
-	locksBefore      map[string]string
-	changedByAPerson map[string]bool
+	locksBefore Record
+	origins     map[string]origin
 }
 
 func (r rendering) recorded() []string {

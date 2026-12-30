@@ -24,7 +24,12 @@ import (
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/fsadapter"
 )
 
-func readLocks(fs fsadapter.FS, root string) (map[string]string, error) {
+type origin struct {
+	known     bool
+	gitSHA256 string
+}
+
+func ReadLocks(fs fsadapter.FS, root string) (Record, error) {
 	target := filepath.Join(root, filepath.FromSlash(LockManifestPath))
 
 	exists, err := fs.Exists(target)
@@ -33,7 +38,7 @@ func readLocks(fs fsadapter.FS, root string) (map[string]string, error) {
 	}
 
 	if !exists {
-		return map[string]string{}, nil
+		return Record{}, nil
 	}
 
 	raw, err := fs.ReadFile(target)
@@ -46,44 +51,79 @@ func readLocks(fs fsadapter.FS, root string) (map[string]string, error) {
 		return nil, fmt.Errorf("reading the lock record at %s: %w", target, err)
 	}
 
-	digests := make(map[string]string, len(manifest.Locks))
+	locks := make(Record, len(manifest.Locks))
 	for _, lock := range manifest.Locks {
-		digests[lock.Path] = lock.SHA256
+		locks[lock.Path] = lock
 	}
 
-	return digests, nil
+	return locks, nil
 }
 
-func (c *Controller) changedByAPerson(ctx context.Context, root, path string, recorded map[string]string) (bool, error) {
+func (c *Controller) originOf(ctx context.Context, root, path string, recorded RenderedFile) (origin, error) {
 	rel := relative(root, path)
 
+	committed, err := c.digestInGit(ctx, root, rel)
+	if err != nil {
+		return origin{}, err
+	}
+
+	content, exists, err := beforeRendering(c.fs, path)
+	if err != nil {
+		return origin{}, err
+	}
+
+	onDisk := Digest(content)
+	isTheContentOfGit := committed != "" && onDisk == committed
+	isTheLastContentOfTheFactory := onDisk == recorded.SHA256 && committed == recorded.GitSHA256
+
+	return origin{
+		known:     !exists || isTheContentOfGit || isTheLastContentOfTheFactory,
+		gitSHA256: committed,
+	}, nil
+}
+
+func (c *Controller) originOfARender(ctx context.Context, root, path string) (origin, error) {
+	committed, err := c.digestInGit(ctx, root, relative(root, path))
+
+	return origin{known: true, gitSHA256: committed}, err
+}
+
+func (c *Controller) digestInGit(ctx context.Context, root, rel string) (string, error) {
 	member, file, inMember := strings.Cut(rel, "/")
 	if !inMember {
-		return false, nil
+		return "", nil
 	}
 
-	exists, err := c.fs.Exists(path)
+	content, inGit, err := c.git.Show(ctx, filepath.Join(root, member), "HEAD", file)
 	if err != nil {
-		return false, fmt.Errorf("inspecting %s before the render: %w", rel, err)
+		return "", fmt.Errorf("comparing %s with git: %w", rel, err)
 	}
 
-	if !exists {
-		return false, nil
+	if !inGit {
+		return "", nil
 	}
 
-	content, err := c.fs.ReadFile(path)
-	if err != nil {
-		return false, fmt.Errorf("reading %s before the render: %w", rel, err)
+	return Digest([]byte(content)), nil
+}
+
+func (r rendering) entry(path string, content []byte) RenderedFile {
+	if !r.origins[path].known {
+		return RenderedFile{}
 	}
 
-	if recorded[rel] == Digest(content) {
-		return false, nil
+	return RenderedFile{SHA256: Digest(content), GitSHA256: r.origins[path].gitSHA256}
+}
+
+func (r rendering) notesOnUnknownFiles(root string) []string {
+	var notes []string
+
+	for _, path := range sortedKeys(r.origins) {
+		if !r.origins[path].known {
+			notes = append(notes, relative(root, path)+" holds a content that git does not hold and that forge-factory did not write. "+
+				"Commit the file, or put the content of git back. "+
+				"When git does not hold the file at all, delete it and run: forge-factory sync")
+		}
 	}
 
-	committed, inGit, err := c.git.Show(ctx, filepath.Join(root, member), "HEAD", file)
-	if err != nil {
-		return false, fmt.Errorf("comparing %s with git: %w", rel, err)
-	}
-
-	return inGit && committed != string(content), nil
+	return notes
 }

@@ -17,9 +17,11 @@ package synccontroller_test
 import (
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/synccontroller"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
 
@@ -107,6 +109,71 @@ func TestTheReportNamesTheFileThatAPersonChanged(t *testing.T) {
 
 	report, err := w.c.Lock(t.Context(), parse(t, mergedFactory), w.root, "")
 	require.NoError(t, err)
-	require.Contains(t, report.Notes, "golden-go/go.mod holds a change that git does not hold and that "+
-		"forge-factory did not write; commit it, or put the content of git back")
+	require.Contains(t, report.Notes, "golden-go/go.mod holds a content that git does not hold and that "+
+		"forge-factory did not write. Commit the file, or put the content of git back. "+
+		"When git does not hold the file at all, delete it and run: forge-factory sync")
+}
+
+func TestAFileThatExistsAndThatGitDoesNotHoldGetsNoDigest(t *testing.T) {
+	t.Parallel()
+
+	w := newMergedWorkspace(t)
+	w.committed = ""
+	w.write(t, w.goMod(), memberGoModBeforeTheFactory+lineOfAPerson)
+
+	for _, run := range []func(*testing.T) error{w.sync, w.lock, w.lock} {
+		require.NoError(t, run(t))
+		require.Contains(t, w.read(t, w.goMod()), "../another")
+		require.Empty(t, w.recordedDigestOfGoMod(t))
+	}
+}
+
+func TestADigestDoesNotOutliveTheCommitThatItWasRecordedOver(t *testing.T) {
+	t.Parallel()
+
+	w := syncedMergedWorkspace(t)
+	beforeTheCommit := w.committed
+
+	w.write(t, w.goMod(), w.read(t, w.goMod())+lineOfAPerson)
+	w.committed = w.read(t, w.goMod())
+	require.NoError(t, w.lock(t))
+	require.NotEmpty(t, w.recordedDigestOfGoMod(t))
+
+	w.committed = beforeTheCommit
+	require.NoError(t, w.lock(t))
+	require.Empty(t, w.recordedDigestOfGoMod(t), "git reset --soft took the commit away, and the line of the person is still there")
+}
+
+func TestATakenFileGetsNoDigestFromALock(t *testing.T) {
+	t.Parallel()
+
+	w := syncedMergedWorkspace(t)
+	require.NotEmpty(t, w.recorded(t, "Cargo.toml").SHA256)
+
+	w.write(t, filepath.Join(w.root, "Cargo.toml"), renderedCargoToml+"# a person\n")
+	_, err := w.c.Take(w.root, "Cargo.toml")
+	require.NoError(t, err)
+
+	require.NoError(t, w.lock(t))
+	require.Empty(t, w.recorded(t, "Cargo.toml").SHA256)
+
+	require.NoError(t, w.sync(t))
+	require.NotEmpty(t, w.recorded(t, "Cargo.toml").SHA256, "a sync writes the whole file, so nothing of the person is left")
+}
+
+func TestALockFileAtTheRootThatThePersonChangedIsNamedAndGetsNoDigest(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.repos.EXPECT().Identity(mock.Anything).Return(map[string]string{}, nil).Once()
+	h.answers("forge://example.com/lang-go", "language", map[string]any{"language": "go"})
+	h.answers("forge://example.com/lang-go", "render", map[string]any{"files": []any{}, "lockfiles": []string{"/w/Cargo.lock"}})
+	h.fs.EXPECT().Exists("/w/Cargo.lock").Return(true, nil).Twice()
+	h.fs.EXPECT().ReadFile("/w/Cargo.lock").Return([]byte("a version of a person\n"), nil).Twice()
+	h.recordWrites()
+
+	report, err := h.c.Lock(t.Context(), parse(t, factory), "/w", "")
+	require.NoError(t, err)
+	require.JSONEq(t, `{"version":1,"locks":[{"path":"Cargo.lock"}]}`, h.wrote["/w/.forge/dependency-locks.json"])
+	require.Contains(t, strings.Join(report.Notes, "\n"), "Cargo.lock holds a content")
 }

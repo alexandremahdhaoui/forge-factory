@@ -433,7 +433,10 @@ func synced(t *testing.T) (string, *synccontroller.Controller, *execadaptermock.
 			return execadapter.Result{}, os.WriteFile(filepath.Join(member, "go.mod"), []byte(tidiedGoMod), 0o600)
 		})
 
-	c := synccontroller.New(caller, fsadapter.New(), repos, runner, gitadaptermock.NewMockGit(t), passthrough{})
+	git := gitadaptermock.NewMockGit(t)
+	git.EXPECT().Show(mock.Anything, member, "HEAD", "go.mod").Return("", false, nil).Maybe()
+
+	c := synccontroller.New(caller, fsadapter.New(), repos, runner, git, passthrough{})
 
 	_, err := c.Sync(t.Context(), parse(t, factory), root, "")
 	require.NoError(t, err)
@@ -499,6 +502,7 @@ func TestALockFailsByNameWhenItCannotReadWhatItLeftOnDisk(t *testing.T) {
 			h.answers("forge://example.com/lang-go", "render", map[string]any{
 				"files": []map[string]any{{"path": "/w/golden-go/go.mod", "content": goMod}},
 			})
+			h.fs.EXPECT().Exists("/w/golden-go/go.mod").Return(false, nil).Once()
 			h.fs.EXPECT().Exists("/w/golden-go/go.mod").Return(tc.exists == nil, tc.exists).Once()
 
 			_, err := h.c.Lock(t.Context(), parse(t, factory), "/w", "")

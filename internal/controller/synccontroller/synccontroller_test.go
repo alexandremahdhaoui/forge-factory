@@ -100,6 +100,7 @@ type harness struct {
 	git              *gitadaptermock.MockGit
 	c                *synccontroller.Controller
 	wrote            map[string]string
+	committed        map[string]string
 	gitignoreExists  bool
 	gitignoreContent string
 	gitignoreErr     error
@@ -132,7 +133,12 @@ func newHarness(t *testing.T) *harness {
 
 	h.fs.EXPECT().Exists(mock.MatchedBy(isLockRecord)).Return(false, nil).Maybe()
 	h.fs.EXPECT().ReadFile(mock.MatchedBy(isLockRecord)).Return(nil, fs.ErrNotExist).Maybe()
-	h.git.EXPECT().Show(mock.Anything, mock.Anything, "HEAD", mock.Anything).Return("", false, nil).Maybe()
+	h.git.EXPECT().Show(mock.Anything, mock.Anything, "HEAD", mock.Anything).
+		RunAndReturn(func(_ context.Context, dir, _, file string) (string, bool, error) {
+			content, inGit := h.committed[dir+"/"+file]
+
+			return content, inGit, nil
+		}).Maybe()
 
 	h.c = synccontroller.New(h.caller, h.fs, h.repos, h.runner, h.git, passthrough{})
 
@@ -669,6 +675,7 @@ func rustSyncingHarness(t *testing.T, command map[string]any) *harness {
 		"lockfiles":      []string{"/w/Cargo.lock"},
 	})
 	h.servesFromDisk("/w/Cargo.toml")
+	h.fs.EXPECT().Exists("/w/Cargo.lock").Return(false, nil).Maybe()
 	h.recordWrites()
 
 	return h
@@ -842,7 +849,7 @@ func TestLockRunsWhatAnEngineDeclares(t *testing.T) {
 	})
 	h.runner.EXPECT().RunEnv(mock.Anything, "/w/golden-go", map[string]string{"GOWORK": "off"},
 		"go", "mod", "tidy").Return(execadapter.Result{}, nil).Once()
-	h.fs.EXPECT().Exists("/w/golden-go/go.mod").Return(false, nil).Once()
+	h.fs.EXPECT().Exists("/w/golden-go/go.mod").Return(false, nil).Twice()
 	h.recordWrites()
 
 	report, err := h.c.Lock(t.Context(), parse(t, factory), "/w", "")
@@ -874,6 +881,7 @@ func TestLockRecordsTheLockfilesItResolved(t *testing.T) {
 	h.fs.EXPECT().Exists(mock.MatchedBy(isSum)).Return(true, nil).Twice()
 	h.fs.EXPECT().ReadFile(mock.MatchedBy(isSum)).Return([]byte("locked bytes\n"), nil).Twice()
 	h.fs.EXPECT().Exists("/w/golden-go/absent.sum").Return(false, nil).Twice()
+	h.committed = map[string]string{"/w/golden-go/go.sum": "locked bytes\n"}
 	h.recordWrites()
 
 	report, err := h.c.Lock(t.Context(), parse(t, factory), "/w", "")
@@ -881,7 +889,7 @@ func TestLockRecordsTheLockfilesItResolved(t *testing.T) {
 
 	sum := sha256.Sum256([]byte("locked bytes\n"))
 	assert.JSONEq(t,
-		fmt.Sprintf(`{"version":1,"locks":[{"path":"golden-go/go.sum","sha256":"%x"}]}`, sum),
+		fmt.Sprintf(`{"version":1,"locks":[{"path":"golden-go/go.sum","sha256":"%x","gitSha256":"%x"}]}`, sum, sum),
 		h.wrote["/w/.forge/dependency-locks.json"])
 
 	require.NotEmpty(t, report.Notes)

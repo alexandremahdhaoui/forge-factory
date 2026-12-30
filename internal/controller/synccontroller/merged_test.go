@@ -279,7 +279,7 @@ func newMergedWorkspace(t *testing.T) *mergedWorkspace {
 	git := gitadaptermock.NewMockGit(t)
 	git.EXPECT().Show(mock.Anything, member, "HEAD", "go.mod").
 		RunAndReturn(func(context.Context, string, string, string) (string, bool, error) {
-			return w.committed, true, nil
+			return w.committed, w.committed != "", nil
 		}).Maybe()
 
 	w.c = synccontroller.New(caller, fsadapter.New(), repos, runner, git, passthrough{})
