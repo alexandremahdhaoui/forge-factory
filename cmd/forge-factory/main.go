@@ -73,7 +73,7 @@ func run(ctx context.Context, args []string) error {
 
 	resolver := resolvecontroller.New(fs, git, time.Now,
 		resolvecontroller.WithReachability(resolvecontroller.RunVulncheckEngine))
-	sync := synccontroller.New(caller, fs, repoadapter.New(fs), execadapter.New(), resolver)
+	sync := synccontroller.New(caller, fs, repoadapter.New(fs), execadapter.New(), git, resolver)
 
 	clone := clonecontroller.New(fs, git)
 	copies := copiescontroller.New(fs)

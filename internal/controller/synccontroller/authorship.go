@@ -1,0 +1,129 @@
+// Copyright 2026 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package synccontroller
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/fsadapter"
+)
+
+type origin struct {
+	known     bool
+	gitSHA256 string
+}
+
+func ReadLocks(fs fsadapter.FS, root string) (Record, error) {
+	target := filepath.Join(root, filepath.FromSlash(LockManifestPath))
+
+	exists, err := fs.Exists(target)
+	if err != nil {
+		return nil, fmt.Errorf("reading the lock record at %s: %w", target, err)
+	}
+
+	if !exists {
+		return Record{}, nil
+	}
+
+	raw, err := fs.ReadFile(target)
+	if err != nil {
+		return nil, fmt.Errorf("reading the lock record at %s: %w", target, err)
+	}
+
+	var manifest lockManifest
+	if err := json.Unmarshal(raw, &manifest); err != nil {
+		return nil, fmt.Errorf("reading the lock record at %s: %w", target, err)
+	}
+
+	locks := make(Record, len(manifest.Locks))
+	for _, lock := range manifest.Locks {
+		locks[lock.Path] = lock
+	}
+
+	return locks, nil
+}
+
+func (c *Controller) originOf(ctx context.Context, root, path string, recorded RenderedFile) (origin, error) {
+	rel := relative(root, path)
+
+	committed, err := c.digestInGit(ctx, root, rel)
+	if err != nil {
+		return origin{}, err
+	}
+
+	content, exists, err := beforeRendering(c.fs, path)
+	if err != nil {
+		return origin{}, err
+	}
+
+	onDisk := Digest(content)
+	isTheContentOfGit := committed != "" && onDisk == committed
+	isTheLastContentOfTheFactory := onDisk == recorded.SHA256 && committed == recorded.GitSHA256
+
+	return origin{
+		known:     !exists || isTheContentOfGit || isTheLastContentOfTheFactory,
+		gitSHA256: committed,
+	}, nil
+}
+
+func (c *Controller) originOfARender(ctx context.Context, root, path string) (origin, error) {
+	committed, err := c.digestInGit(ctx, root, relative(root, path))
+
+	return origin{known: true, gitSHA256: committed}, err
+}
+
+func (c *Controller) digestInGit(ctx context.Context, root, rel string) (string, error) {
+	member, file, inMember := strings.Cut(rel, "/")
+	if !inMember {
+		return "", nil
+	}
+
+	content, inGit, err := c.git.Show(ctx, filepath.Join(root, member), "HEAD", file)
+	if err != nil {
+		return "", fmt.Errorf("comparing %s with git: %w", rel, err)
+	}
+
+	if !inGit {
+		return "", nil
+	}
+
+	return Digest([]byte(content)), nil
+}
+
+func (r rendering) entry(path string, content []byte) RenderedFile {
+	if !r.origins[path].known {
+		return RenderedFile{}
+	}
+
+	return RenderedFile{SHA256: Digest(content), GitSHA256: r.origins[path].gitSHA256}
+}
+
+func (r rendering) notesOnUnknownFiles(root string) []string {
+	var notes []string
+
+	for _, path := range sortedKeys(r.origins) {
+		if !r.origins[path].known {
+			notes = append(notes, relative(root, path)+" holds a content that git does not hold and that forge-factory did not write. "+
+				"Commit the file, or put the content of git back. "+
+				"When git does not hold the file at all, delete it and run: forge-factory sync")
+		}
+	}
+
+	return notes
+}

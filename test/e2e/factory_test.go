@@ -392,6 +392,8 @@ func TestAGeneratedGoModBuilds(t *testing.T) {
 
 	mod := read(t, filepath.Join(root, "sample-go", "go.mod"))
 	assert.Contains(t, mod, "sigs.k8s.io/yaml v1.6.0")
+	assert.Contains(t, read(t, filepath.Join(root, ".forge", "dependency-locks.json")),
+		fmt.Sprintf("\"path\": \"sample-go/go.mod\",\n      \"sha256\": \"%x\"", sha256.Sum256([]byte(mod))))
 
 	_, err = os.Stat(filepath.Join(root, "sample-go", "go.sum"))
 	require.NoError(t, err,

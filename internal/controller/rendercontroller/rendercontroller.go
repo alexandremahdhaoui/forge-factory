@@ -182,7 +182,7 @@ func (g Go) Render(in rendertypes.Input) (rendertypes.Output, error) {
 			continue
 		}
 
-		lockfiles = append(lockfiles, filepath.Join(r.Path, "go.sum"))
+		lockfiles = append(lockfiles, filepath.Join(r.Path, "go.mod"), filepath.Join(r.Path, "go.sum"))
 	}
 
 	return rendertypes.Output{

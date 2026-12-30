@@ -244,7 +244,8 @@ func (g *CLI) Show(ctx context.Context, dir, rev, path string) (string, bool, er
 	if res.ExitCode != 0 {
 		stderr := strings.ToLower(res.Stderr)
 		if strings.Contains(stderr, "does not exist") ||
-			strings.Contains(stderr, "exists on disk, but not in") {
+			strings.Contains(stderr, "exists on disk, but not in") ||
+			strings.Contains(stderr, "invalid object name 'head'") {
 			return "", false, nil
 		}
 

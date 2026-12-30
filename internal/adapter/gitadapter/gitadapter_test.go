@@ -435,3 +435,13 @@ func TestAheadBehindReportsFailures(t *testing.T) {
 	_, _, err = gitadapter.New(r3).AheadBehind(context.Background(), "/repo", "origin/main")
 	require.Error(t, err)
 }
+
+func TestShowFindsNoFileInARepositoryWithoutACommit(t *testing.T) {
+	r := execadaptermock.NewMockRunner(t)
+	r.EXPECT().Run(mock.Anything, "/repo", "git", "show", "HEAD:go.mod").
+		Return(execadapter.Result{ExitCode: 128, Stderr: "fatal: invalid object name 'HEAD'."}, nil).Once()
+
+	_, found, err := gitadapter.New(r).Show(context.Background(), "/repo", "HEAD", "go.mod")
+	require.NoError(t, err)
+	require.False(t, found)
+}

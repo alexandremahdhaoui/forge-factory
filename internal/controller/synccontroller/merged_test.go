@@ -29,6 +29,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/synccontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/engineadaptermock"
 	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/execadaptermock"
+	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/gitadaptermock"
 	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/repoadaptermock"
 	"github.com/alexandremahdhaoui/forge-factory/internal/types/rendertypes"
 	"github.com/stretchr/testify/assert"
@@ -71,6 +72,8 @@ type mergedWorkspace struct {
 	c      *synccontroller.Controller
 	mu     sync.Mutex
 	tidyTo func(string) string
+
+	committed string
 }
 
 func (w *mergedWorkspace) goMod() string {
@@ -271,7 +274,16 @@ func newMergedWorkspace(t *testing.T) *mergedWorkspace {
 			return w.tidy()
 		}).Maybe()
 
-	w.c = synccontroller.New(caller, fsadapter.New(), repos, runner, passthrough{})
+	w.committed = memberGoModBeforeTheFactory
+
+	git := gitadaptermock.NewMockGit(t)
+	git.EXPECT().Show(mock.Anything, member, "HEAD", "go.mod").
+		RunAndReturn(func(context.Context, string, string, string) (string, bool, error) {
+			return w.committed, w.committed != "", nil
+		}).Maybe()
+	git.EXPECT().Show(mock.Anything, member, "HEAD", "go.sum").Return("", false, nil).Maybe()
+
+	w.c = synccontroller.New(caller, fsadapter.New(), repos, runner, git, passthrough{})
 
 	return w
 }

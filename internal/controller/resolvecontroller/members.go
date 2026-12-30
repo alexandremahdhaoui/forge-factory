@@ -170,7 +170,7 @@ func currentOfHighestTrack(v view, module string) (string, error) {
 	}
 
 	sort.Slice(tracks, func(i, j int) bool {
-		return compareVersions(
+		return CompareVersions(
 			strings.TrimSuffix(tracks[i], ".json"),
 			strings.TrimSuffix(tracks[j], ".json")) < 0
 	})

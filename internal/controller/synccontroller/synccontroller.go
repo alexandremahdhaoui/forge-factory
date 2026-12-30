@@ -31,6 +31,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/engineadapter"
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/execadapter"
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/fsadapter"
+	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/gitadapter"
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/repoadapter"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/rendercontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/resolvecontroller"
@@ -136,6 +137,7 @@ type Controller struct {
 	fs       fsadapter.FS
 	repos    repoadapter.Reader
 	runner   execadapter.Runner
+	git      gitadapter.Git
 	resolver resolvecontroller.Resolver
 }
 
@@ -146,9 +148,10 @@ func New(
 	fs fsadapter.FS,
 	repos repoadapter.Reader,
 	runner execadapter.Runner,
+	git gitadapter.Git,
 	resolver resolvecontroller.Resolver,
 ) *Controller {
-	return &Controller{caller: caller, fs: fs, repos: repos, runner: runner, resolver: resolver}
+	return &Controller{caller: caller, fs: fs, repos: repos, runner: runner, git: git, resolver: resolver}
 }
 
 func (c *Controller) Sync(ctx context.Context, f config.Factory, root, only string) (Report, error) {
@@ -195,7 +198,7 @@ func (c *Controller) Sync(ctx context.Context, f config.Factory, root, only stri
 
 	lockErr := c.lock(ctx, rendered.settling, &report)
 
-	settled, err := c.recordOnDisk(root, rendered.readBack(), rendered.declared)
+	settled, err := c.recordOnDisk(root, rendered.readBack(), rendered)
 	if err != nil {
 		return Report{}, err
 	}
@@ -206,6 +209,12 @@ func (c *Controller) Sync(ctx context.Context, f config.Factory, root, only stri
 
 	if err := c.recordGenerated(root, rendered.recorded(), rendered.digests, &report); err != nil {
 		return Report{}, err
+	}
+
+	if len(rendered.lockfiles)+len(rendered.locksBefore) > 0 {
+		if err := c.recordLockfiles(root, only, rendered, &report); err != nil {
+			return Report{}, err
+		}
 	}
 
 	if len(f.Engines) > 0 || len(engines) > 0 {
@@ -385,13 +394,13 @@ func (c *Controller) Lock(ctx context.Context, f config.Factory, root, only stri
 		return Report{}, err
 	}
 
-	if err := c.guardRendered(root, rendered); err != nil {
+	if err := c.guardRendered(ctx, root, rendered); err != nil {
 		return Report{}, err
 	}
 
 	lockErr := c.lock(ctx, rendered.commands, &report)
 
-	entries, err := c.recordOnDisk(root, rendered.generated, rendered.declared)
+	entries, err := c.recordOnDisk(root, rendered.generated, rendered)
 	if err != nil {
 		return Report{}, err
 	}
@@ -400,12 +409,12 @@ func (c *Controller) Lock(ctx context.Context, f config.Factory, root, only stri
 		return Report{}, err
 	}
 
-	if lockErr != nil {
-		return Report{}, lockErr
+	if err := c.recordLockfiles(root, only, rendered, &report); err != nil {
+		return Report{}, err
 	}
 
-	if err := c.recordLockfiles(root, rendered.lockfiles, &report); err != nil {
-		return Report{}, err
+	if lockErr != nil {
+		return Report{}, lockErr
 	}
 
 	return report, nil
@@ -487,15 +496,19 @@ func pinnedModules(declared []config.Repo, resolved []repoWire) ([]Module, error
 const GeneratedManifestPath = ".forge/factory-generated.json"
 
 func (c *Controller) writeIfChanged(target string, data []byte) (bool, error) {
-	if existing, err := c.fs.ReadFile(target); err == nil && bytes.Equal(existing, data) {
+	return writeIfChanged(c.fs, target, data)
+}
+
+func writeIfChanged(fs fsadapter.FS, target string, data []byte) (bool, error) {
+	if existing, err := fs.ReadFile(target); err == nil && bytes.Equal(existing, data) {
 		return false, nil
 	}
 
-	if err := c.fs.MkdirAll(filepath.Dir(target)); err != nil {
+	if err := fs.MkdirAll(filepath.Dir(target)); err != nil {
 		return false, err
 	}
 
-	if err := c.fs.WriteFile(target, data); err != nil {
+	if err := fs.WriteFile(target, data); err != nil {
 		return false, err
 	}
 
@@ -503,8 +516,8 @@ func (c *Controller) writeIfChanged(target string, data []byte) (bool, error) {
 }
 
 type lockManifest struct {
-	Version int          `json:"version"`
-	Locks   []lockedFile `json:"locks"`
+	Version int            `json:"version"`
+	Locks   []RenderedFile `json:"locks"`
 }
 
 type generatedManifest struct {
@@ -513,9 +526,10 @@ type generatedManifest struct {
 }
 
 type RenderedFile struct {
-	Path     string            `json:"path"`
-	SHA256   string            `json:"sha256,omitempty"`
-	Versions map[string]string `json:"versions,omitempty"`
+	Path      string            `json:"path"`
+	SHA256    string            `json:"sha256,omitempty"`
+	GitSHA256 string            `json:"gitSha256,omitempty"`
+	Versions  map[string]string `json:"versions,omitempty"`
 }
 
 func (f *RenderedFile) UnmarshalJSON(raw []byte) error {
@@ -577,26 +591,36 @@ func ReadRecord(fs fsadapter.FS, root string) (Record, error) {
 }
 
 func WriteRendered(fs fsadapter.FS, root, path string, data []byte, record Record) (string, error) {
-	if err := writeGuarded(fs, root, path, data, record, nil); err != nil {
+	if _, err := guard(fs, root, path, record, nil); err != nil {
 		return "", err
+	}
+
+	if err := fs.WriteFile(path, data); err != nil {
+		return "", fmt.Errorf("writing %s: %w", path, err)
 	}
 
 	return Digest(data), nil
 }
 
-func writeGuarded(fs fsadapter.FS, root, path string, data []byte, record Record, declared map[string]map[string]string) error {
-	if err := guard(fs, root, path, record, declared); err != nil {
+func (c *Controller) guard(ctx context.Context, root, path string, record Record, declared map[string]map[string]string) error {
+	content, refusal := guard(c.fs, root, path, record, declared)
+	if !errors.Is(refusal, ErrDiffersFromLastRender) {
+		return refusal
+	}
+
+	committed, err := c.digestInGit(ctx, root, relative(root, path))
+	if err != nil {
 		return err
 	}
 
-	if err := fs.WriteFile(path, data); err != nil {
-		return fmt.Errorf("writing %s: %w", path, err)
+	if Digest(content) == committed {
+		return nil
 	}
 
-	return nil
+	return refusal
 }
 
-func guard(fs fsadapter.FS, root, path string, record Record, declared map[string]map[string]string) error {
+func guard(fs fsadapter.FS, root, path string, record Record, declared map[string]map[string]string) ([]byte, error) {
 	recorded := record[relative(root, path)]
 
 	if modules, merged := declared[path]; merged {
@@ -606,47 +630,58 @@ func guard(fs fsadapter.FS, root, path string, record Record, declared map[strin
 	return guardWholeFile(fs, root, path, recorded.SHA256)
 }
 
-func guardWholeFile(fs fsadapter.FS, root, path, recorded string) error {
+func guardWholeFile(fs fsadapter.FS, root, path, recorded string) ([]byte, error) {
 	if recorded == "" {
-		return nil
+		return nil, nil
 	}
 
 	existing, found, err := beforeRendering(fs, path)
-	if err != nil || !found {
-		return err
+	if err != nil || !found || Digest(existing) == recorded {
+		return existing, err
 	}
 
-	if Digest(existing) == recorded {
-		return nil
-	}
-
-	return handEditedError(root, path)
+	return existing, handEditedError(root, path)
 }
 
-func guardDeclaredVersions(fs fsadapter.FS, root, path string, recorded, declared map[string]string) error {
+func guardDeclaredVersions(fs fsadapter.FS, root, path string, recorded, declared map[string]string) ([]byte, error) {
 	if len(recorded) == 0 {
-		return nil
+		return nil, nil
 	}
 
-	onDisk, err := requiresBeforeRendering(fs, path)
+	existing, onDisk, err := requiresBeforeRendering(fs, path)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	var differing []string
+	var older, newer []string
 
 	for _, module := range sortedKeys(recorded) {
-		if differsFromRecordAndDeclaration(module, onDisk, recorded, declared) {
-			differing = append(differing, fmt.Sprintf("  %s: the record holds %s, the copy on disk requires %s",
-				module, recorded[module], onDisk[module]))
+		if !differsFromRecordAndDeclaration(module, onDisk, recorded, declared) {
+			continue
+		}
+
+		line := fmt.Sprintf("  %s: the record holds %s, the copy on disk requires %s, forge-factory.yaml declares %s",
+			module, recorded[module], onDisk[module], declared[module])
+
+		if resolvecontroller.CompareVersions(onDisk[module], declared[module]) < 0 {
+			older = append(older, line)
+		} else {
+			newer = append(newer, line)
 		}
 	}
 
-	if len(differing) == 0 {
-		return nil
-	}
+	rel := relative(root, path)
 
-	return declaredVersionMovedError(root, path, differing)
+	switch {
+	case len(older) > 0:
+		return existing, declaredVersionMovedError(rel, older,
+			"Put the declared version of each module above into "+rel+". A lower declaration would change every member.")
+	case len(newer) > 0:
+		return existing, declaredVersionMovedError(rel, newer,
+			"Raise the declaration of each module above in forge-factory.yaml to the version the copy on disk requires.")
+	default:
+		return existing, nil
+	}
 }
 
 func differsFromRecordAndDeclaration(module string, onDisk, recorded, declared map[string]string) bool {
@@ -656,18 +691,18 @@ func differsFromRecordAndDeclaration(module string, onDisk, recorded, declared m
 	return stillDeclared && required && version != recorded[module] && version != now
 }
 
-func requiresBeforeRendering(fs fsadapter.FS, path string) (map[string]string, error) {
+func requiresBeforeRendering(fs fsadapter.FS, path string) ([]byte, map[string]string, error) {
 	existing, found, err := beforeRendering(fs, path)
 	if err != nil || !found {
-		return nil, err
+		return nil, nil, err
 	}
 
 	onDisk, err := gomod.Requires(string(existing))
 	if err != nil {
-		return nil, fmt.Errorf("reading the declared versions of %s before rendering over it: %w", path, err)
+		return nil, nil, fmt.Errorf("reading the declared versions of %s before rendering over it: %w", path, err)
 	}
 
-	return onDisk, nil
+	return existing, onDisk, nil
 }
 
 func (r rendering) settledNotes(root string, settled Record) []string {
@@ -715,15 +750,15 @@ func beforeRendering(fs fsadapter.FS, path string) ([]byte, bool, error) {
 	return existing, true, nil
 }
 
-func declaredVersionMovedError(root, path string, differing []string) error {
+func declaredVersionMovedError(rel string, differing []string, advice string) error {
 	return fmt.Errorf(
 		"%w: %s\n"+
 			"forge-factory declares the version of each module below. The copy on disk requires a version that is neither the recorded one nor the declared one.\n"+
 			"%s\n"+
 			"Nothing was written.\n"+
-			"Raise the declaration of each module above in forge-factory.yaml to the version the copy on disk requires.\n"+
+			"%s\n"+
 			"Then run: forge-factory sync",
-		ErrDiffersFromLastRender, relative(root, path), strings.Join(differing, "\n"))
+		ErrDiffersFromLastRender, rel, strings.Join(differing, "\n"), advice)
 }
 
 func handEditedError(root, path string) error {
@@ -788,14 +823,14 @@ func WriteRecord(fs fsadapter.FS, root string, paths []string, entries Record) (
 	return target, true, nil
 }
 
-func (c *Controller) guardRendered(root string, rendered rendering) error {
+func (c *Controller) guardRendered(ctx context.Context, root string, rendered rendering) error {
 	record, err := ReadRecord(c.fs, root)
 	if err != nil {
 		return err
 	}
 
 	for _, path := range rendered.generated {
-		if err := guard(c.fs, root, path, record, rendered.declared); err != nil {
+		if err := c.guard(ctx, root, path, record, rendered.declared); err != nil {
 			return err
 		}
 	}
@@ -803,7 +838,7 @@ func (c *Controller) guardRendered(root string, rendered rendering) error {
 	return nil
 }
 
-func (c *Controller) recordOnDisk(root string, paths []string, declared map[string]map[string]string) (Record, error) {
+func (c *Controller) recordOnDisk(root string, paths []string, rendered rendering) (Record, error) {
 	out := Record{}
 
 	for _, path := range paths {
@@ -821,7 +856,7 @@ func (c *Controller) recordOnDisk(root string, paths []string, declared map[stri
 			return nil, fmt.Errorf("reading %s as the lock left it: %w", path, err)
 		}
 
-		entry, err := entryOf(path, raw, declared)
+		entry, err := rendered.entryOf(path, raw)
 		if err != nil {
 			return nil, err
 		}
@@ -832,10 +867,10 @@ func (c *Controller) recordOnDisk(root string, paths []string, declared map[stri
 	return out, nil
 }
 
-func entryOf(path string, raw []byte, declared map[string]map[string]string) (RenderedFile, error) {
-	modules, merged := declared[path]
+func (r rendering) entryOf(path string, raw []byte) (RenderedFile, error) {
+	modules, merged := r.declared[path]
 	if !merged {
-		return RenderedFile{SHA256: Digest(raw)}, nil
+		return r.entry(path, raw), nil
 	}
 
 	requires, err := gomod.Requires(string(raw))
@@ -867,15 +902,20 @@ func (c *Controller) recordGenerated(root string, paths []string, entries Record
 	return nil
 }
 
-type lockedFile struct {
-	Path   string `json:"path"`
-	SHA256 string `json:"sha256"`
-}
+func (c *Controller) recordLockfiles(root, only string, rendered rendering, report *Report) error {
+	locks := Record{}
 
-func (c *Controller) recordLockfiles(root string, lockfiles []string, report *Report) error {
-	manifest := lockManifest{Version: 1, Locks: []lockedFile{}}
+	partial := only != "" || len(rendered.carried) > 0
 
-	for _, path := range lockfiles {
+	for path, lock := range rendered.locksBefore {
+		if partial && !slices.Contains(rendered.lockfiles, filepath.Join(root, filepath.FromSlash(path))) {
+			locks[path] = lock
+		}
+	}
+
+	report.Notes = append(report.Notes, rendered.notesOnUnknownFiles(root)...)
+
+	for _, path := range rendered.lockfiles {
 		exists, err := c.fs.Exists(path)
 		if err != nil {
 			return fmt.Errorf("recording lockfile %s: %w", path, err)
@@ -893,30 +933,41 @@ func (c *Controller) recordLockfiles(root string, lockfiles []string, report *Re
 			return fmt.Errorf("recording lockfile %s: %w", path, err)
 		}
 
-		sum := sha256.Sum256(raw)
-		manifest.Locks = append(manifest.Locks, lockedFile{
-			Path:   relative(root, path),
-			SHA256: hex.EncodeToString(sum[:]),
-		})
+		locks[relative(root, path)] = rendered.entry(path, raw)
 	}
 
-	sort.Slice(manifest.Locks, func(i, j int) bool {
-		return manifest.Locks[i].Path < manifest.Locks[j].Path
-	})
+	changed, err := WriteLocks(c.fs, root, locks)
+	if err != nil {
+		return err
+	}
+
+	if changed {
+		report.Written = append(report.Written, filepath.Join(root, filepath.FromSlash(LockManifestPath)))
+	}
+
+	return nil
+}
+
+func WriteLocks(fs fsadapter.FS, root string, locks Record) (bool, error) {
+	manifest := lockManifest{Version: 1, Locks: []RenderedFile{}}
+
+	for _, path := range sortedKeys(locks) {
+		lock := locks[path]
+		lock.Path = path
+		manifest.Locks = append(manifest.Locks, lock)
+	}
 
 	raw, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
-		return fmt.Errorf("recording lockfiles: %w", err)
+		return false, fmt.Errorf("recording lockfiles: %w", err)
 	}
 
-	target := filepath.Join(root, filepath.FromSlash(LockManifestPath))
-	if err := c.fs.WriteFile(target, append(raw, '\n')); err != nil {
-		return fmt.Errorf("recording lockfiles: %w", err)
+	changed, err := writeIfChanged(fs, filepath.Join(root, filepath.FromSlash(LockManifestPath)), append(raw, '\n'))
+	if err != nil {
+		return false, fmt.Errorf("recording lockfiles: %w", err)
 	}
 
-	report.Written = append(report.Written, target)
-
-	return nil
+	return changed, nil
 }
 
 func (c *Controller) Take(root, file string) (TakeReport, error) {
@@ -1031,11 +1082,19 @@ func (c *Controller) renderMembers(
 		return rendering{}, err
 	}
 
+	locksBefore, err := ReadLocks(c.fs, root)
+	if err != nil {
+		return rendering{}, err
+	}
+
 	out := rendering{
 		modules:  modules,
 		digests:  Record{},
 		declared: map[string]map[string]string{},
 		before:   map[string]map[string]string{},
+
+		locksBefore: locksBefore,
+		origins:     map[string]origin{},
 	}
 
 	for _, language := range f.Languages() {
@@ -1121,7 +1180,31 @@ func (c *Controller) renderMembers(
 
 			if file.Merged {
 				out.declared[file.Path] = deps
+
+				continue
 			}
+
+			if write {
+				out.origins[file.Path], err = c.originOfARender(ctx, root, file.Path)
+			} else {
+				out.origins[file.Path], err = c.originOf(ctx, root, file.Path, record[relative(root, file.Path)])
+			}
+
+			if err != nil {
+				return rendering{}, err
+			}
+		}
+
+		for _, lf := range engine.Lockfiles {
+			if only != "" && !underMemberOrRoot(root, only, lf) {
+				continue
+			}
+
+			if out.origins[lf], err = c.originOf(ctx, root, lf, locksBefore[relative(root, lf)]); err != nil {
+				return rendering{}, err
+			}
+
+			out.lockfiles = append(out.lockfiles, lf)
 		}
 
 		changed := map[string]bool{}
@@ -1139,7 +1222,7 @@ func (c *Controller) renderMembers(
 				}
 
 				if file.Merged {
-					onDisk, err := requiresBeforeRendering(c.fs, file.Path)
+					_, onDisk, err := requiresBeforeRendering(c.fs, file.Path)
 					if err != nil {
 						return rendering{}, err
 					}
@@ -1147,12 +1230,16 @@ func (c *Controller) renderMembers(
 					out.before[file.Path] = onDisk
 				}
 
-				if err := writeGuarded(c.fs, root, file.Path, data, record, out.declared); err != nil {
+				if err := c.guard(ctx, root, file.Path, record, out.declared); err != nil {
 					return rendering{}, err
 				}
 
+				if err := c.fs.WriteFile(file.Path, data); err != nil {
+					return rendering{}, fmt.Errorf("writing %s: %w", file.Path, err)
+				}
+
 				if !file.Merged {
-					out.digests[relative(root, file.Path)] = RenderedFile{SHA256: Digest(data)}
+					out.digests[relative(root, file.Path)] = out.entry(file.Path, data)
 				}
 
 				report.Written = append(report.Written, file.Path)
@@ -1176,14 +1263,6 @@ func (c *Controller) renderMembers(
 				out.settling = append(out.settling, cmd)
 			}
 		}
-
-		for _, lf := range engine.Lockfiles {
-			if only != "" && !underMemberOrRoot(root, only, lf) {
-				continue
-			}
-
-			out.lockfiles = append(out.lockfiles, lf)
-		}
 	}
 
 	return out, nil
@@ -1199,6 +1278,9 @@ type rendering struct {
 	digests   Record
 	declared  map[string]map[string]string
 	before    map[string]map[string]string
+
+	locksBefore Record
+	origins     map[string]origin
 }
 
 func (r rendering) recorded() []string {

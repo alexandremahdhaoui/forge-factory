@@ -300,7 +300,7 @@ func (c *Controller) applyPin(v view, language, name string, d config.Dependency
 			where, d.Pin, d.Reason, track.Prefix, track.Current)}, nil
 	}
 
-	if compareVersions(d.Pin, track.Current) > 0 {
+	if CompareVersions(d.Pin, track.Current) > 0 {
 		if c.cacheCheckout(v.dir) {
 			return d.Pin, []string{fmt.Sprintf(
 				"soft pin %s %s (reason: %s) is ahead of track %s (%s)",
@@ -454,7 +454,7 @@ func (c *Controller) defaultTrack(v view, language, name string) (string, error)
 			continue
 		}
 
-		if best == "" || compareVersions(prefix, best) > 0 {
+		if best == "" || CompareVersions(prefix, best) > 0 {
 			best = prefix
 		}
 	}
@@ -656,7 +656,7 @@ func parseDate(s string) (time.Time, error) {
 	return time.Time{}, fmt.Errorf("not a date (want 2006-01-02 or RFC3339)")
 }
 
-func compareVersions(a, b string) int {
+func CompareVersions(a, b string) int {
 	ap, apre := parseVersion(a)
 	bp, bpre := parseVersion(b)
 
