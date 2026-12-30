@@ -24,6 +24,6 @@ generate:
 layout:
   tools:
     - name: fetch
-      description: Bring one artifact's bytes to a local path, hash-verified. The spec's rewrite rules retarget url prefixes at a mirror or an internal artifact store.
+      description: Bring one artifact's bytes to a local path, hash-verified. The spec's rewrite rules retarget url prefixes at a mirror or an internal artifact store. A download that breaks continues at the broken place when the server allows it, and otherwise starts again. The engine stops after 5 tries.
       input: FetchInput
       output: FetchOutput

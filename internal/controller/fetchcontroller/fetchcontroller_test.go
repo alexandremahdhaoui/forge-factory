@@ -23,6 +23,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/fsadapter"
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/httpadapter"
@@ -31,6 +32,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func fetcher() *fetchcontroller.Controller {
+	return fetchcontroller.New(httpadapter.New(func(time.Duration) {}, func(string, ...any) {}), fsadapter.New())
+}
 
 func sum(data []byte) string {
 	s := sha256.Sum256(data)
@@ -48,7 +53,7 @@ func TestFetchVerifiesAndWrites(t *testing.T) {
 	t.Cleanup(server.Close)
 
 	dest := filepath.Join(t.TempDir(), "sub", "artifact")
-	c := fetchcontroller.New(httpadapter.New(), fsadapter.New())
+	c := fetcher()
 
 	got, err := c.Fetch(context.Background(),
 		runtimetypes.Artifact{URL: server.URL + "/a", SHA256: sum(body)}, dest, nil)
@@ -60,8 +65,6 @@ func TestFetchVerifiesAndWrites(t *testing.T) {
 	assert.Equal(t, body, raw)
 }
 
-// The whole trust model: bytes that do not hash to the pin are refused and
-// nothing lands, whatever server sent them.
 func TestAMismatchRefusesAndWritesNothing(t *testing.T) {
 	t.Parallel()
 
@@ -71,7 +74,7 @@ func TestAMismatchRefusesAndWritesNothing(t *testing.T) {
 	t.Cleanup(server.Close)
 
 	dest := filepath.Join(t.TempDir(), "artifact")
-	c := fetchcontroller.New(httpadapter.New(), fsadapter.New())
+	c := fetcher()
 
 	_, err := c.Fetch(context.Background(),
 		runtimetypes.Artifact{URL: server.URL + "/a", SHA256: sum([]byte("the pinned bytes"))}, dest, nil)
@@ -81,8 +84,6 @@ func TestAMismatchRefusesAndWritesNothing(t *testing.T) {
 	assert.True(t, os.IsNotExist(statErr))
 }
 
-// A rewrite retargets the prefix - the mirror and airgap door - and the
-// hash still decides, so the mirror needs no trust.
 func TestARewriteRetargetsTheURL(t *testing.T) {
 	t.Parallel()
 
@@ -96,7 +97,7 @@ func TestARewriteRetargetsTheURL(t *testing.T) {
 	}))
 	t.Cleanup(mirror.Close)
 
-	c := fetchcontroller.New(httpadapter.New(), fsadapter.New())
+	c := fetcher()
 
 	_, err := c.Fetch(context.Background(),
 		runtimetypes.Artifact{URL: "https://upstream.example.com/dist/a.tar.gz", SHA256: sum(body)},
@@ -106,8 +107,6 @@ func TestARewriteRetargetsTheURL(t *testing.T) {
 	assert.Equal(t, "/dist/a.tar.gz", asked, "the path survives; only the prefix is retargeted")
 }
 
-// A mirror answering 404 with an HTML body must never reach the hash check
-// as content.
 func TestANon200IsAnErrorNotContent(t *testing.T) {
 	t.Parallel()
 
@@ -116,7 +115,7 @@ func TestANon200IsAnErrorNotContent(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	c := fetchcontroller.New(httpadapter.New(), fsadapter.New())
+	c := fetcher()
 
 	_, err := c.Fetch(context.Background(),
 		runtimetypes.Artifact{URL: server.URL + "/gone", SHA256: sum([]byte("x"))},
@@ -139,8 +138,6 @@ func TestParseRewrites(t *testing.T) {
 	assert.Empty(t, empty)
 }
 
-// A typo'd key is a fetch that silently goes upstream - the exact thing a
-// restricted environment declared the rule to prevent - so it refuses.
 func TestParseRewritesRefusesUnknownKeysAndHalfRules(t *testing.T) {
 	t.Parallel()
 
@@ -162,7 +159,7 @@ func TestAnUnreachableSourceIsAnError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	server.Close()
 
-	c := fetchcontroller.New(httpadapter.New(), fsadapter.New())
+	c := fetcher()
 
 	_, err := c.Fetch(context.Background(),
 		runtimetypes.Artifact{URL: server.URL + "/a", SHA256: sum([]byte("x"))},
@@ -170,7 +167,6 @@ func TestAnUnreachableSourceIsAnError(t *testing.T) {
 	require.Error(t, err)
 }
 
-// The write half fails loud too - a full disk must not read as a fetch.
 func TestAFailingWriteIsAnError(t *testing.T) {
 	t.Parallel()
 
@@ -180,14 +176,13 @@ func TestAFailingWriteIsAnError(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	c := fetchcontroller.New(httpadapter.New(), fsadapter.New())
+	c := fetcher()
 
-	// The dest's parent is a FILE, so neither the mkdir nor the write can land.
-	parent := filepath.Join(t.TempDir(), "blocked")
-	require.NoError(t, os.WriteFile(parent, []byte("x"), 0o600))
+	fileInPlaceOfADirectory := filepath.Join(t.TempDir(), "blocked")
+	require.NoError(t, os.WriteFile(fileInPlaceOfADirectory, []byte("x"), 0o600))
 
 	_, err := c.Fetch(context.Background(),
 		runtimetypes.Artifact{URL: server.URL + "/a", SHA256: sum(body)},
-		filepath.Join(parent, "artifact"), nil)
+		filepath.Join(fileInPlaceOfADirectory, "artifact"), nil)
 	require.ErrorContains(t, err, "preparing")
 }

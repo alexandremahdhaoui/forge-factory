@@ -14,7 +14,7 @@ engine: forge://github.com/alexandremahdhaoui/forge-factory/cmd/factory-fetch@v0
 
 | Tool | Does | Input | Output |
 |---|---|---|---|
-| `fetch` | Bring one artifact's bytes to a local path, hash-verified. The spec's rewrite rules retarget url prefixes at a mirror or an internal artifact store. | `FetchInput` | `FetchOutput` |
+| `fetch` | Bring one artifact's bytes to a local path, hash-verified. The spec's rewrite rules retarget url prefixes at a mirror or an internal artifact store. A download that breaks continues at the broken place when the server allows it, and otherwise starts again. The engine stops after 5 tries. | `FetchInput` | `FetchOutput` |
 
 ## Running it by hand
 

@@ -16,6 +16,8 @@ package main
 
 import (
 	"context"
+	"log"
+	"time"
 
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/fsadapter"
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/httpadapter"
@@ -23,11 +25,8 @@ import (
 	"github.com/alexandremahdhaoui/forge-factory/internal/types/runtimetypes"
 )
 
-// NewHandlers wires the fetcher into the generated tool surface. The
-// generated types are the wire, so they are mapped here rather than
-// reaching the controller.
 func NewHandlers() Handlers {
-	ctrl := fetchcontroller.New(httpadapter.New(), fsadapter.New())
+	ctrl := fetchcontroller.New(httpadapter.New(time.Sleep, log.Printf), fsadapter.New())
 
 	return Handlers{
 		Fetch: func(ctx context.Context, in FetchInput) (*FetchOutput, error) {

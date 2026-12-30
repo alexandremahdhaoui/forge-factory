@@ -15,55 +15,52 @@
 package httpadapter_test
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
-	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/httpadapter"
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func TestGetAnswersTheWholeBody(t *testing.T) {
 	t.Parallel()
 
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte("bytes"))
-	}))
-	t.Cleanup(server.Close)
+	d := downloadFrom(t, whole)
 
-	body, err := httpadapter.New().Get(context.Background(), server.URL)
+	body, err := d.get()
 	require.NoError(t, err)
-	assert.Equal(t, []byte("bytes"), body)
+	require.Equal(t, content, string(body))
+	require.Empty(t, d.lines)
 }
 
 func TestANon200NamesTheURLAndStatus(t *testing.T) {
 	t.Parallel()
 
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusForbidden)
-	}))
-	t.Cleanup(server.Close)
+	d := downloadFrom(t, status(http.StatusForbidden))
 
-	_, err := httpadapter.New().Get(context.Background(), server.URL+"/asset")
-	require.ErrorContains(t, err, "status 403")
-	require.ErrorContains(t, err, server.URL+"/asset")
+	_, err := d.get()
+	require.EqualError(t, err, "fetching "+d.address+": status 403")
 }
 
 func TestAnUnreachableServerIsAnError(t *testing.T) {
 	t.Parallel()
 
-	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	server := httptest.NewServer(nil)
 	server.Close()
 
-	_, err := httpadapter.New().Get(context.Background(), server.URL)
-	require.ErrorContains(t, err, "fetching")
+	d := &download{t: t, address: server.URL}
+
+	_, err := d.get()
+	require.ErrorContains(t, err, "fetching "+server.URL)
+	require.ErrorContains(t, err, "All 5 tries failed")
 }
 
-func TestAMalformedURLIsAnError(t *testing.T) {
+func TestAMalformedURLIsAnErrorAtOnce(t *testing.T) {
 	t.Parallel()
 
-	_, err := httpadapter.New().Get(context.Background(), "http://\x7f bad url")
+	d := &download{t: t, address: "http://\x7f bad url"}
+
+	_, err := d.get()
 	require.ErrorContains(t, err, "building the request")
+	require.Empty(t, d.waits)
 }
