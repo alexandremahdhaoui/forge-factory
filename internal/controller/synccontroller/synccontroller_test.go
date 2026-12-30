@@ -977,6 +977,7 @@ func TestACommandThatIsNotOptionalStopsTheLock(t *testing.T) {
 	})
 	h.runner.EXPECT().RunEnv(mock.Anything, "/w", mock.Anything, "false").
 		Return(execadapter.Result{}, assert.AnError).Once()
+	h.recordWrites()
 
 	_, err := h.c.Lock(t.Context(), parse(t, factory), "/w", "")
 	require.ErrorIs(t, err, assert.AnError)
@@ -995,6 +996,7 @@ func TestACommandThatExitsNonZeroCountsAsAFailure(t *testing.T) {
 	})
 	h.runner.EXPECT().RunEnv(mock.Anything, "/w", mock.Anything, "go", "mod", "tidy").
 		Return(execadapter.Result{ExitCode: 1, Stderr: "unknown directive: #"}, nil).Once()
+	h.recordWrites()
 
 	_, err := h.c.Lock(t.Context(), parse(t, factory), "/w", "")
 	require.ErrorIs(t, err, synccontroller.ErrCommand,
@@ -1017,6 +1019,7 @@ func TestALongFailureIsTrimmedToItsReason(t *testing.T) {
 			ExitCode: 2,
 			Stderr:   strings.Repeat("x", 600) + "the reason",
 		}, nil).Once()
+	h.recordWrites()
 
 	_, err := h.c.Lock(t.Context(), parse(t, factory), "/w", "")
 	require.Error(t, err)

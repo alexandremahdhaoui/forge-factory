@@ -281,6 +281,7 @@ func newMergedWorkspace(t *testing.T) *mergedWorkspace {
 		RunAndReturn(func(context.Context, string, string, string) (string, bool, error) {
 			return w.committed, w.committed != "", nil
 		}).Maybe()
+	git.EXPECT().Show(mock.Anything, member, "HEAD", "go.sum").Return("", false, nil).Maybe()
 
 	w.c = synccontroller.New(caller, fsadapter.New(), repos, runner, git, passthrough{})
 

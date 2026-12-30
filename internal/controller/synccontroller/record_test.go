@@ -435,6 +435,7 @@ func synced(t *testing.T) (string, *synccontroller.Controller, *execadaptermock.
 
 	git := gitadaptermock.NewMockGit(t)
 	git.EXPECT().Show(mock.Anything, member, "HEAD", "go.mod").Return("", false, nil).Maybe()
+	git.EXPECT().Show(mock.Anything, member, "HEAD", "go.sum").Return("", false, nil).Maybe()
 
 	c := synccontroller.New(caller, fsadapter.New(), repos, runner, git, passthrough{})
 
