@@ -55,11 +55,11 @@ func (d *Driver) runScan(ctx context.Context, f config.Factory, root string) err
 func renderScan(report scancontroller.Report) string {
 	var b strings.Builder
 
-	fmt.Fprintf(&b, "scanned %d programs, %d problems without a valid exception, %d unchecked programs without a valid exception\n",
+	fmt.Fprintf(&b, "scanned %d programs, %d known problems and %d programs that nobody can check have no valid exception\n",
 		report.Programs, len(report.Refused), len(report.RefusedUnchecked))
 
 	for _, u := range report.Unchecked {
-		fmt.Fprintf(&b, "  nobody checked %s, accepted %s: %s\n",
+		fmt.Fprintf(&b, "  nobody can check %s, accepted %s: %s\n",
 			describeUnchecked(u), lastDay(u.Exception.Expires), u.Exception.Reason)
 	}
 
@@ -74,7 +74,7 @@ func renderScan(report scancontroller.Report) string {
 	}
 
 	for _, u := range report.RefusedUnchecked {
-		fmt.Fprintf(&b, "  unchecked %s\n", describeUnchecked(u))
+		fmt.Fprintf(&b, "  nobody can check %s\n", describeUnchecked(u))
 		fmt.Fprintf(&b, "    govulncheck needs the build information of Go, and the file has none that somebody can read\n")
 		fmt.Fprintf(&b, "    %s\n", u.Why)
 	}
