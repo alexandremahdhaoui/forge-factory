@@ -145,6 +145,18 @@ func TestABrokenDownloadContinuesAtTheBrokenPlace(t *testing.T) {
 	require.Contains(t, d.lines[2], "continues after 7 bytes: fetching "+d.address+": status 502")
 }
 
+func TestAServerThatSendsTheRestInSmallPartsGetsAskedForEachPart(t *testing.T) {
+	t.Parallel()
+
+	d := downloadFrom(t, breakAfter("0123"), part("bytes 4-6/10", "456", 3), part("bytes 7-9/*", "789", 3))
+
+	body, err := d.get()
+	require.NoError(t, err)
+	require.Equal(t, content, string(body))
+	require.Equal(t, []string{"", "bytes=4-", "bytes=7-"}, d.ranges())
+	require.Contains(t, d.lines[1], "the server sent 7 bytes of a file with 10 bytes")
+}
+
 func TestADownloadStartsAgainWhenTheServerDoesNotContinue(t *testing.T) {
 	t.Parallel()
 

@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -97,6 +98,7 @@ func (h *HTTP) receive(ctx context.Context, url string, held received) (next rec
 	defer func() { _ = res.Body.Close() }()
 
 	refused := fmt.Errorf("fetching %s: status %d", url, res.StatusCode)
+	sizeOfTheFile := "*"
 
 	switch {
 	case res.StatusCode == http.StatusOK:
@@ -104,9 +106,12 @@ func (h *HTTP) receive(ctx context.Context, url string, held received) (next rec
 	case continues && res.StatusCode == http.StatusRequestedRangeNotSatisfiable:
 		return received{}, true, refused
 	case continues && res.StatusCode == http.StatusPartialContent:
-		if answered := res.Header.Get("Content-Range"); !strings.HasPrefix(answered, fmt.Sprintf("bytes %d-", len(held.body))) {
+		answered := res.Header.Get("Content-Range")
+		if !strings.HasPrefix(answered, fmt.Sprintf("bytes %d-", len(held.body))) {
 			return received{}, true, fmt.Errorf("fetching %s: the server answered the range %q to a request for the bytes after %d", url, answered, len(held.body))
 		}
+
+		_, sizeOfTheFile, _ = strings.Cut(answered, "/")
 	default:
 		return held, res.StatusCode >= http.StatusInternalServerError, refused
 	}
@@ -120,6 +125,10 @@ func (h *HTTP) receive(ctx context.Context, url string, held received) (next rec
 
 	if err != nil {
 		return held, true, fmt.Errorf("reading %s: %w", url, err)
+	}
+
+	if sizeOfTheFile != "*" && sizeOfTheFile != strconv.Itoa(len(held.body)) {
+		return held, true, fmt.Errorf("reading %s: the server sent %d bytes of a file with %s bytes", url, len(held.body), sizeOfTheFile)
 	}
 
 	return held, true, nil
