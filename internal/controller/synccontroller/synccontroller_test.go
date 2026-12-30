@@ -39,6 +39,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/engineadaptermock"
 	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/execadaptermock"
 	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/fsadaptermock"
+	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/gitadaptermock"
 	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/repoadaptermock"
 	"github.com/alexandremahdhaoui/forge-factory/internal/util/gomod"
 	"github.com/alexandremahdhaoui/forge-factory/pkg/config"
@@ -96,6 +97,7 @@ type harness struct {
 	fs               *fsadaptermock.MockFS
 	repos            *repoadaptermock.MockReader
 	runner           *execadaptermock.MockRunner
+	git              *gitadaptermock.MockGit
 	c                *synccontroller.Controller
 	wrote            map[string]string
 	gitignoreExists  bool
@@ -118,12 +120,21 @@ func newHarness(t *testing.T) *harness {
 		fs:     fsadaptermock.NewMockFS(t),
 		repos:  repoadaptermock.NewMockReader(t),
 		runner: execadaptermock.NewMockRunner(t),
+		git:    gitadaptermock.NewMockGit(t),
 		wrote:  map[string]string{},
 		goMods: map[string]string{},
 		disk:   map[string]string{},
 	}
 
-	h.c = synccontroller.New(h.caller, h.fs, h.repos, h.runner, passthrough{})
+	isLockRecord := func(path string) bool {
+		return strings.HasSuffix(path, "/.forge/dependency-locks.json")
+	}
+
+	h.fs.EXPECT().Exists(mock.MatchedBy(isLockRecord)).Return(false, nil).Maybe()
+	h.fs.EXPECT().ReadFile(mock.MatchedBy(isLockRecord)).Return(nil, fs.ErrNotExist).Maybe()
+	h.git.EXPECT().Show(mock.Anything, mock.Anything, "HEAD", mock.Anything).Return("", false, nil).Maybe()
+
+	h.c = synccontroller.New(h.caller, h.fs, h.repos, h.runner, h.git, passthrough{})
 
 	h.fs.EXPECT().ReadFile(mock.MatchedBy(func(path string) bool {
 		return strings.HasSuffix(path, "/forge.yaml") || strings.HasSuffix(path, "/forge-dev.yaml")
@@ -305,7 +316,7 @@ func TestSyncReportsAMemberThatCannotBeInspected(t *testing.T) {
 	fs := fsadaptermock.NewMockFS(t)
 	fs.EXPECT().Exists("/w/golden-go/.git").Return(false, assert.AnError).Once()
 
-	c := synccontroller.New(nil, fs, nil, nil, passthrough{})
+	c := synccontroller.New(nil, fs, nil, nil, nil, passthrough{})
 
 	_, err := c.Sync(t.Context(), parse(t, factory), "/w", "")
 	require.ErrorIs(t, err, assert.AnError)
@@ -860,9 +871,9 @@ func TestLockRecordsTheLockfilesItResolved(t *testing.T) {
 	})
 
 	isSum := func(path string) bool { return strings.HasSuffix(path, "/go.sum") }
-	h.fs.EXPECT().Exists(mock.MatchedBy(isSum)).Return(true, nil).Once()
-	h.fs.EXPECT().ReadFile(mock.MatchedBy(isSum)).Return([]byte("locked bytes\n"), nil).Once()
-	h.fs.EXPECT().Exists("/w/golden-go/absent.sum").Return(false, nil).Once()
+	h.fs.EXPECT().Exists(mock.MatchedBy(isSum)).Return(true, nil).Twice()
+	h.fs.EXPECT().ReadFile(mock.MatchedBy(isSum)).Return([]byte("locked bytes\n"), nil).Twice()
+	h.fs.EXPECT().Exists("/w/golden-go/absent.sum").Return(false, nil).Twice()
 	h.recordWrites()
 
 	report, err := h.c.Lock(t.Context(), parse(t, factory), "/w", "")
@@ -900,7 +911,8 @@ func TestAFailingLockfileReadFailsTheLock(t *testing.T) {
 	})
 
 	isSum := func(path string) bool { return strings.HasSuffix(path, "/go.sum") }
-	h.fs.EXPECT().Exists(mock.MatchedBy(isSum)).Return(true, nil).Once()
+	h.fs.EXPECT().Exists(mock.MatchedBy(isSum)).Return(true, nil).Twice()
+	h.fs.EXPECT().ReadFile(mock.MatchedBy(isSum)).Return([]byte("sums\n"), nil).Once()
 	h.fs.EXPECT().ReadFile(mock.MatchedBy(isSum)).Return(nil, assert.AnError).Once()
 
 	_, err := h.c.Lock(t.Context(), parse(t, factory), "/w", "")
@@ -1502,7 +1514,7 @@ func TestSyncNamesWhichListRefused(t *testing.T) {
 
 			h := newHarness(t)
 			h.envrcExists(t, true)
-			h.c = synccontroller.New(h.caller, h.fs, h.repos, h.runner,
+			h.c = synccontroller.New(h.caller, h.fs, h.repos, h.runner, h.git,
 				&failingResolver{err: errors.New("the register refused"), after: tc.after})
 			h.identityAnswers()
 			h.caller.EXPECT().Call(mock.Anything, mock.Anything, "language", mock.Anything, mock.Anything).
@@ -1532,7 +1544,7 @@ toolchain:
 	h := newHarness(t)
 	h.identityAnswers()
 	h.envrcExists(t, true)
-	h.c = synccontroller.New(h.caller, h.fs, h.repos, h.runner,
+	h.c = synccontroller.New(h.caller, h.fs, h.repos, h.runner, h.git,
 		&failingResolver{err: errors.New("the register refused")})
 
 	_, err := h.c.Sync(t.Context(), parse(t, withTool), "/w", "")
@@ -1553,7 +1565,7 @@ toolchain:
 	h := newHarness(t)
 	h.identityAnswers()
 	h.envrcExists(t, true)
-	h.c = synccontroller.New(h.caller, h.fs, h.repos, h.runner,
+	h.c = synccontroller.New(h.caller, h.fs, h.repos, h.runner, h.git,
 		&failingResolver{err: errors.New("the register refused")})
 
 	_, err := h.c.Sync(t.Context(), parse(t, withImage), "/w", "")
@@ -1654,7 +1666,7 @@ func TestAMemberModuleIsPinnedByTheRegister(t *testing.T) {
 	h.envrcExists(t, true)
 	h.identityAnswers()
 	h.memberRequires("example.com/shared-spec", "sigs.k8s.io/yaml")
-	h.c = synccontroller.New(h.caller, h.fs, h.repos, h.runner, memberResolver{})
+	h.c = synccontroller.New(h.caller, h.fs, h.repos, h.runner, h.git, memberResolver{})
 	h.answers("forge://example.com/lang-go", "language", map[string]any{"language": "go"})
 
 	var seen map[string]any
@@ -1703,7 +1715,7 @@ exclude (
 	sigs.k8s.io/yaml v0.0.1
 )
 `
-	h.c = synccontroller.New(h.caller, h.fs, h.repos, h.runner, memberResolver{})
+	h.c = synccontroller.New(h.caller, h.fs, h.repos, h.runner, h.git, memberResolver{})
 	h.answers("forge://example.com/lang-go", "language", map[string]any{"language": "go"})
 
 	var seen map[string]any
@@ -1735,7 +1747,7 @@ func TestSyncRefusesAMemberRequireItCannotReadAndNamesTheFileAndTheLine(t *testi
 	h.envrcExists(t, true)
 	h.identityAnswers()
 	h.goMods["/w/golden-go/go.mod"] = "module example.com/g\n\ngo 1.26\n\nrequire ( // grouped\n\texample.com/shared-spec\n)\n"
-	h.c = synccontroller.New(h.caller, h.fs, h.repos, h.runner, memberResolver{})
+	h.c = synccontroller.New(h.caller, h.fs, h.repos, h.runner, h.git, memberResolver{})
 	h.answers("forge://example.com/lang-go", "language", map[string]any{"language": "go"})
 
 	_, err := h.c.Sync(t.Context(), parse(t, factory), "/w", "")
@@ -1750,7 +1762,7 @@ func TestSyncNamesAMemberModuleThatRefused(t *testing.T) {
 	h := newHarness(t)
 	h.envrcExists(t, true)
 	h.identityAnswers()
-	h.c = synccontroller.New(h.caller, h.fs, h.repos, h.runner,
+	h.c = synccontroller.New(h.caller, h.fs, h.repos, h.runner, h.git,
 		&refusingMembers{err: errors.New("the register refused")})
 	h.answers("forge://example.com/lang-go", "language", map[string]any{"language": "go"})
 
@@ -1777,7 +1789,7 @@ func TestAMemberWithNoManifestRequiresNothing(t *testing.T) {
 	h := newHarness(t)
 	h.envrcExists(t, true)
 	h.identityAnswers()
-	h.c = synccontroller.New(h.caller, h.fs, h.repos, h.runner, memberResolver{})
+	h.c = synccontroller.New(h.caller, h.fs, h.repos, h.runner, h.git, memberResolver{})
 	h.answers("forge://example.com/lang-go", "language", map[string]any{"language": "go"})
 
 	var seen map[string]any
@@ -1967,7 +1979,7 @@ func TestAFailedGeneratedRecordFailsTheLock(t *testing.T) {
 	fs := fsadaptermock.NewMockFS(t)
 	repos := repoadaptermock.NewMockReader(t)
 	c := synccontroller.New(caller, fs,
-		repos, execadaptermock.NewMockRunner(t), passthrough{})
+		repos, execadaptermock.NewMockRunner(t), gitadaptermock.NewMockGit(t), passthrough{})
 
 	repos.EXPECT().Identity(mock.Anything).Return(map[string]string{}, nil).Once()
 	answersOnce(t, caller, map[string]any{"language": "go"})
@@ -1988,7 +2000,7 @@ func TestAFailedGeneratedRecordFailsTheSync(t *testing.T) {
 	fs := fsadaptermock.NewMockFS(t)
 	repos := repoadaptermock.NewMockReader(t)
 	c := synccontroller.New(caller, fs,
-		repos, execadaptermock.NewMockRunner(t), passthrough{})
+		repos, execadaptermock.NewMockRunner(t), gitadaptermock.NewMockGit(t), passthrough{})
 
 	repos.EXPECT().Identity(mock.Anything).Return(map[string]string{}, nil).Once()
 	answersOnce(t, caller, map[string]any{"language": "go"})
@@ -2042,7 +2054,7 @@ func syncAgainstARealRegister(t *testing.T, root, raw string, now func() time.Ti
 	h.envrcExists(t, true)
 	h.identityAnswers()
 	h.recordWrites()
-	h.c = synccontroller.New(h.caller, h.fs, h.repos, h.runner,
+	h.c = synccontroller.New(h.caller, h.fs, h.repos, h.runner, h.git,
 		resolvecontroller.New(fsadapter.New(), gitadapter.New(execadapter.New()), now))
 
 	for uri, language := range map[string]string{
@@ -2169,7 +2181,7 @@ func TestALanguageWithAMissingEntryRendersNothingWhileTheOthersRender(t *testing
 	h.envrcExists(t, true)
 	h.identityAnswers()
 	h.record = recordDocument(t, cargo)
-	h.c = synccontroller.New(h.caller, h.fs, h.repos, h.runner, unregisteredIn{language: "rust"})
+	h.c = synccontroller.New(h.caller, h.fs, h.repos, h.runner, h.git, unregisteredIn{language: "rust"})
 	h.answers("forge://example.com/lang-go", "language", map[string]any{"language": "go"})
 	h.answers("forge://example.com/lang-rust", "language", map[string]any{"language": "rust"})
 	h.answers("forge://example.com/lang-go", "render", map[string]any{"files": []map[string]any{
@@ -2194,7 +2206,7 @@ func TestALockWithAMissingPackageRunsNoCommandAndWritesNothing(t *testing.T) {
 
 	h := newHarness(t)
 	h.identityAnswers()
-	h.c = synccontroller.New(h.caller, h.fs, h.repos, h.runner, unregisteredIn{language: "rust"})
+	h.c = synccontroller.New(h.caller, h.fs, h.repos, h.runner, h.git, unregisteredIn{language: "rust"})
 	h.answers("forge://example.com/lang-go", "language", map[string]any{"language": "go"})
 	h.answers("forge://example.com/lang-rust", "language", map[string]any{"language": "rust"})
 	h.answers("forge://example.com/lang-go", "render", map[string]any{
@@ -2203,6 +2215,7 @@ func TestALockWithAMissingPackageRunsNoCommandAndWritesNothing(t *testing.T) {
 		"lockfiles":      []string{"/w/golden-go/go.sum"},
 	})
 	h.fs.EXPECT().Exists(mock.Anything).Return(true, nil).Maybe()
+	h.fs.EXPECT().ReadFile("/w/golden-go/go.sum").Return([]byte("sums\n"), nil).Once()
 	h.goMods["/w/golden-go/go.mod"] = goMod
 	h.recordWrites()
 
@@ -2227,7 +2240,7 @@ func lockWithRustMissing(t *testing.T, root string, recorded ...synccontroller.R
 	answersFor(caller, "forge://example.com/lang-rust", synccontroller.ToolLanguage, `{"language":"rust"}`)
 	answersFor(caller, "forge://example.com/lang-go", synccontroller.ToolRender, `{"files":[]}`)
 
-	c := synccontroller.New(caller, fsadapter.New(), repos, execadaptermock.NewMockRunner(t), unregisteredIn{language: "rust"})
+	c := synccontroller.New(caller, fsadapter.New(), repos, execadaptermock.NewMockRunner(t), gitadaptermock.NewMockGit(t), unregisteredIn{language: "rust"})
 
 	_, err := c.Lock(t.Context(), parse(t, twoLanguageFactory), root, "")
 

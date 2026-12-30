@@ -26,6 +26,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/synccontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/engineadaptermock"
 	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/execadaptermock"
+	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/gitadaptermock"
 	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/repoadaptermock"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -432,7 +433,7 @@ func synced(t *testing.T) (string, *synccontroller.Controller, *execadaptermock.
 			return execadapter.Result{}, os.WriteFile(filepath.Join(member, "go.mod"), []byte(tidiedGoMod), 0o600)
 		})
 
-	c := synccontroller.New(caller, fsadapter.New(), repos, runner, passthrough{})
+	c := synccontroller.New(caller, fsadapter.New(), repos, runner, gitadaptermock.NewMockGit(t), passthrough{})
 
 	_, err := c.Sync(t.Context(), parse(t, factory), root, "")
 	require.NoError(t, err)

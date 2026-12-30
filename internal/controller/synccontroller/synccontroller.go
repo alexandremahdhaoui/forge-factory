@@ -31,6 +31,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/engineadapter"
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/execadapter"
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/fsadapter"
+	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/gitadapter"
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/repoadapter"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/rendercontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/resolvecontroller"
@@ -136,6 +137,7 @@ type Controller struct {
 	fs       fsadapter.FS
 	repos    repoadapter.Reader
 	runner   execadapter.Runner
+	git      gitadapter.Git
 	resolver resolvecontroller.Resolver
 }
 
@@ -146,9 +148,10 @@ func New(
 	fs fsadapter.FS,
 	repos repoadapter.Reader,
 	runner execadapter.Runner,
+	git gitadapter.Git,
 	resolver resolvecontroller.Resolver,
 ) *Controller {
-	return &Controller{caller: caller, fs: fs, repos: repos, runner: runner, resolver: resolver}
+	return &Controller{caller: caller, fs: fs, repos: repos, runner: runner, git: git, resolver: resolver}
 }
 
 func (c *Controller) Sync(ctx context.Context, f config.Factory, root, only string) (Report, error) {
@@ -206,6 +209,12 @@ func (c *Controller) Sync(ctx context.Context, f config.Factory, root, only stri
 
 	if err := c.recordGenerated(root, rendered.recorded(), rendered.digests, &report); err != nil {
 		return Report{}, err
+	}
+
+	if len(rendered.lockfiles)+len(rendered.locksBefore) > 0 {
+		if err := c.recordLockfiles(root, only, rendered, &report); err != nil {
+			return Report{}, err
+		}
 	}
 
 	if len(f.Engines) > 0 || len(engines) > 0 {
@@ -400,12 +409,12 @@ func (c *Controller) Lock(ctx context.Context, f config.Factory, root, only stri
 		return Report{}, err
 	}
 
-	if lockErr != nil {
-		return Report{}, lockErr
+	if err := c.recordLockfiles(root, only, rendered, &report); err != nil {
+		return Report{}, err
 	}
 
-	if err := c.recordLockfiles(root, rendered.lockfiles, &report); err != nil {
-		return Report{}, err
+	if lockErr != nil {
+		return Report{}, lockErr
 	}
 
 	return report, nil
@@ -872,10 +881,26 @@ type lockedFile struct {
 	SHA256 string `json:"sha256"`
 }
 
-func (c *Controller) recordLockfiles(root string, lockfiles []string, report *Report) error {
+func (c *Controller) recordLockfiles(root, only string, rendered rendering, report *Report) error {
 	manifest := lockManifest{Version: 1, Locks: []lockedFile{}}
 
-	for _, path := range lockfiles {
+	partial := only != "" || len(rendered.carried) > 0
+
+	for path, digest := range rendered.locksBefore {
+		if partial && !slices.Contains(rendered.lockfiles, filepath.Join(root, filepath.FromSlash(path))) {
+			manifest.Locks = append(manifest.Locks, lockedFile{Path: path, SHA256: digest})
+		}
+	}
+
+	for _, path := range rendered.lockfiles {
+		if rendered.changedByAPerson[path] {
+			report.Notes = append(report.Notes, fmt.Sprintf(
+				"%s holds a change that git does not hold and that forge-factory did not write; commit it, or put the content of git back",
+				relative(root, path)))
+
+			continue
+		}
+
 		exists, err := c.fs.Exists(path)
 		if err != nil {
 			return fmt.Errorf("recording lockfile %s: %w", path, err)
@@ -910,11 +935,15 @@ func (c *Controller) recordLockfiles(root string, lockfiles []string, report *Re
 	}
 
 	target := filepath.Join(root, filepath.FromSlash(LockManifestPath))
-	if err := c.fs.WriteFile(target, append(raw, '\n')); err != nil {
+
+	changed, err := c.writeIfChanged(target, append(raw, '\n'))
+	if err != nil {
 		return fmt.Errorf("recording lockfiles: %w", err)
 	}
 
-	report.Written = append(report.Written, target)
+	if changed {
+		report.Written = append(report.Written, target)
+	}
 
 	return nil
 }
@@ -1031,11 +1060,19 @@ func (c *Controller) renderMembers(
 		return rendering{}, err
 	}
 
+	locksBefore, err := readLocks(c.fs, root)
+	if err != nil {
+		return rendering{}, err
+	}
+
 	out := rendering{
 		modules:  modules,
 		digests:  Record{},
 		declared: map[string]map[string]string{},
 		before:   map[string]map[string]string{},
+
+		locksBefore:      locksBefore,
+		changedByAPerson: map[string]bool{},
 	}
 
 	for _, language := range f.Languages() {
@@ -1124,6 +1161,18 @@ func (c *Controller) renderMembers(
 			}
 		}
 
+		for _, lf := range engine.Lockfiles {
+			if only != "" && !underMemberOrRoot(root, only, lf) {
+				continue
+			}
+
+			if out.changedByAPerson[lf], err = c.changedByAPerson(ctx, root, lf, locksBefore); err != nil {
+				return rendering{}, err
+			}
+
+			out.lockfiles = append(out.lockfiles, lf)
+		}
+
 		changed := map[string]bool{}
 
 		if write {
@@ -1176,14 +1225,6 @@ func (c *Controller) renderMembers(
 				out.settling = append(out.settling, cmd)
 			}
 		}
-
-		for _, lf := range engine.Lockfiles {
-			if only != "" && !underMemberOrRoot(root, only, lf) {
-				continue
-			}
-
-			out.lockfiles = append(out.lockfiles, lf)
-		}
 	}
 
 	return out, nil
@@ -1199,6 +1240,9 @@ type rendering struct {
 	digests   Record
 	declared  map[string]map[string]string
 	before    map[string]map[string]string
+
+	locksBefore      map[string]string
+	changedByAPerson map[string]bool
 }
 
 func (r rendering) recorded() []string {

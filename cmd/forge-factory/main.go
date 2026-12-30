@@ -67,7 +67,7 @@ func run(ctx context.Context, args []string) error {
 	git := gitadapter.New(execadapter.New())
 	caller := engineadapter.NewMCPCaller(engineversion.GetEffectiveVersion(version), os.Stderr)
 
-	sync := synccontroller.New(caller, fs, repoadapter.New(fs), execadapter.New(),
+	sync := synccontroller.New(caller, fs, repoadapter.New(fs), execadapter.New(), git,
 		resolvecontroller.New(fs, git, time.Now,
 			resolvecontroller.WithReachability(resolvecontroller.RunVulncheckEngine)))
 
