@@ -15,14 +15,18 @@
 package synccontroller
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
 
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/fsadapter"
 )
+
+var ErrNoRecordedDigest = errors.New("a file differs from its render, and nothing says who wrote it")
 
 type origin struct {
 	known     bool
@@ -104,6 +108,57 @@ func (c *Controller) digestInGit(ctx context.Context, root, rel string) (string,
 	}
 
 	return Digest([]byte(content)), nil
+}
+
+func (c *Controller) guardUnrecorded(ctx context.Context, root, path string, render []byte, recorded RenderedFile) error {
+	if recorded.SHA256 != "" {
+		return nil
+	}
+
+	existing, found, err := beforeRendering(c.fs, path)
+	if err != nil || !found || bytes.Equal(existing, render) {
+		return err
+	}
+
+	rel := relative(root, path)
+
+	committed, err := c.digestInGit(ctx, root, rel)
+	if err != nil || Digest(existing) == committed {
+		return err
+	}
+
+	saved, err := c.hasBackup(path, existing)
+	if err != nil || saved {
+		return err
+	}
+
+	free, err := c.freeBackup(path)
+	if err != nil {
+		return err
+	}
+
+	backup := relative(root, free)
+
+	return fmt.Errorf(
+		"%w: %s\n"+
+			"The record %s holds no digest of this file, so forge-factory does not know whether a person changed it. The file stays as it is.\n"+
+			"Two ways forward.\n"+
+			"  Keep a change of a person. Move it into the factory repo, under workspace/, then take the render.\n"+
+			"  Take the render, and keep the file on disk as %s. In the directory %s run: mv %s %s && forge-factory sync",
+		ErrNoRecordedDigest, rel, GeneratedManifestPath, backup, root, rel, backup)
+}
+
+func (c *Controller) hasBackup(path string, content []byte) (bool, error) {
+	for n := 1; ; n++ {
+		backup, found, err := beforeRendering(c.fs, backupName(path, n))
+		if err != nil || !found {
+			return false, err
+		}
+
+		if bytes.Equal(backup, content) {
+			return true, nil
+		}
+	}
 }
 
 func (r rendering) entry(path string, content []byte) RenderedFile {

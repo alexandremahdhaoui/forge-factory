@@ -342,6 +342,8 @@ func TestSyncWritesWhatTheEngineAsksForAndIgnoresIt(t *testing.T) {
 		{"path": "/w/go.work", "content": "use ./golden-go\n"},
 	}})
 	h.recordWrites()
+	h.servesFromDisk("/w/golden-go/go.mod")
+	h.servesFromDisk("/w/go.work")
 
 	report, err := h.c.Sync(t.Context(), parse(t, factory), "/w", "")
 	require.NoError(t, err)
@@ -416,6 +418,7 @@ func TestSyncAddsToAGitignoreWithoutDisturbingIt(t *testing.T) {
 	}})
 	h.gitignore(true, ".envrc\ntmp/")
 	h.recordWrites()
+	h.servesFromDisk("/w/golden-go/go.mod")
 
 	_, err := h.c.Sync(t.Context(), parse(t, factory), "/w", "")
 	require.NoError(t, err)
@@ -437,6 +440,7 @@ func TestSyncLeavesAGitignoreAloneWhenItAlreadyNamesEverything(t *testing.T) {
 		{"path": "/w/golden-go/go.mod", "content": "x", "gitignore": "golden-go"},
 	}})
 	h.gitignore(true, "/go.mod\n/.envrc\n")
+	h.servesFromDisk("/w/golden-go/go.mod")
 	h.fs.EXPECT().WriteFile("/w/golden-go/go.mod", mock.Anything).Return(nil).Once()
 
 	report, err := h.c.Sync(t.Context(), parse(t, factory), "/w", "")
@@ -494,6 +498,7 @@ func TestSyncFailsWhenAFileCannotBeWritten(t *testing.T) {
 	h.answers("forge://example.com/lang-go", "render", map[string]any{"files": []map[string]any{
 		{"path": "/w/go.work", "content": "x"},
 	}})
+	h.servesFromDisk("/w/go.work")
 	h.fs.EXPECT().WriteFile("/w/go.work", mock.Anything).Return(assert.AnError).Once()
 
 	_, err := h.c.Sync(t.Context(), parse(t, factory), "/w", "")
@@ -510,6 +515,7 @@ func TestSyncFailsWhenAGitignoreCannotBeRead(t *testing.T) {
 	h.answers("forge://example.com/lang-go", "render", map[string]any{"files": []map[string]any{
 		{"path": "/w/golden-go/go.mod", "content": "x", "gitignore": "golden-go"},
 	}})
+	h.servesFromDisk("/w/golden-go/go.mod")
 	h.fs.EXPECT().WriteFile("/w/golden-go/go.mod", mock.Anything).Return(nil).Once()
 	h.gitignoreErr = assert.AnError
 
@@ -585,6 +591,7 @@ func syncingHarness(t *testing.T, onDisk string, commands ...map[string]any) *ha
 	h.servesFromDisk("/w/go.work")
 	h.fs.EXPECT().Exists("/w/golden-go/go.mod").Return(true, nil).Maybe()
 	h.goMods["/w/golden-go/go.mod"] = onDisk
+	h.record = recordDocument(t, synccontroller.RenderedFile{Path: "golden-go/go.mod", SHA256: synccontroller.Digest([]byte(onDisk))})
 	h.recordWrites()
 
 	return h
@@ -1039,6 +1046,7 @@ func TestAFileCanNameMoreThanItselfToIgnore(t *testing.T) {
 		"gitignore": "golden-go", "alsoIgnore": []string{"go.sum"},
 	}}})
 	h.recordWrites()
+	h.servesFromDisk("/w/golden-go/go.mod")
 
 	_, err := h.c.Sync(t.Context(), parse(t, factory), "/w", "")
 	require.NoError(t, err)
@@ -1083,7 +1091,7 @@ func TestARunCacheSyncWhoseWorkspaceIsOneMemberRendersThatMemberAndTheRoot(t *te
 		},
 	})
 	h.recordWrites()
-	h.fs.EXPECT().Exists("/w/golden-go/go.mod").Return(false, nil).Once()
+	h.servesFromDisk("/w/golden-go/go.mod")
 	h.servesFromDisk("/w/go.work")
 	h.runner.EXPECT().RunEnv(mock.Anything, "/w/golden-go", mock.Anything, "true").
 		Return(execadapter.Result{}, nil).Once()
@@ -1960,6 +1968,7 @@ func TestARepeatedGeneratedPathIsRecordedOnce(t *testing.T) {
 		{"path": "/w/golden-go/go.mod", "content": "module example.com/g\n"},
 	}})
 	h.recordWrites()
+	h.servesFromDisk("/w/golden-go/go.mod")
 
 	_, err := h.c.Sync(t.Context(), parse(t, factory), "/w", "")
 	require.NoError(t, err)
@@ -2199,6 +2208,7 @@ func TestALanguageWithAMissingEntryRendersNothingWhileTheOthersRender(t *testing
 		{"path": "/w/golden-go/go.mod", "content": goMod},
 	}})
 	h.recordWrites()
+	h.servesFromDisk("/w/golden-go/go.mod")
 
 	_, err := h.c.Sync(t.Context(), parse(t, twoLanguageFactory), "/w", "")
 	require.ErrorIs(t, err, resolvecontroller.ErrUnregistered)

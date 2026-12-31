@@ -83,6 +83,7 @@ func TestAFileThatWasNeverRenderedBeforeIsWrittenAndRecorded(t *testing.T) {
 	t.Parallel()
 
 	h := renderingHarness(t, goMod)
+	h.servesFromDisk("/w/golden-go/go.mod")
 
 	_, err := h.c.Sync(t.Context(), parse(t, factory), "/w", "")
 	require.NoError(t, err)
@@ -95,6 +96,7 @@ func TestAFileRecordedWithNoDigestIsWrittenAndGainsOne(t *testing.T) {
 
 	h := renderingHarness(t, goMod)
 	h.record = []byte(`{"version":1,"files":["golden-go/go.mod"]}` + "\n")
+	h.servesFromDisk("/w/golden-go/go.mod")
 
 	_, err := h.c.Sync(t.Context(), parse(t, factory), "/w", "")
 	require.NoError(t, err)

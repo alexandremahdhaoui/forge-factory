@@ -1033,9 +1033,9 @@ func (c *Controller) Take(root, file string) (TakeReport, error) {
 }
 
 func (c *Controller) freeBackup(path string) (string, error) {
-	candidate := path + ".bak"
+	for n := 1; ; n++ {
+		candidate := backupName(path, n)
 
-	for n := 2; ; n++ {
 		taken, err := c.fs.Exists(candidate)
 		if err != nil {
 			return "", fmt.Errorf("looking for a free backup name beside %s: %w", path, err)
@@ -1044,9 +1044,15 @@ func (c *Controller) freeBackup(path string) (string, error) {
 		if !taken {
 			return candidate, nil
 		}
-
-		candidate = fmt.Sprintf("%s.bak.%d", path, n)
 	}
+}
+
+func backupName(path string, n int) string {
+	if n == 1 {
+		return path + ".bak"
+	}
+
+	return fmt.Sprintf("%s.bak.%d", path, n)
 }
 
 func relative(root, path string) string {
@@ -1095,6 +1101,10 @@ func (c *Controller) renderMembers(
 
 		locksBefore: locksBefore,
 		origins:     map[string]origin{},
+	}
+
+	if only != "" {
+		out.carried = recordedPaths(root, record)
 	}
 
 	for _, language := range f.Languages() {
@@ -1232,6 +1242,12 @@ func (c *Controller) renderMembers(
 
 				if err := c.guard(ctx, root, file.Path, record, out.declared); err != nil {
 					return rendering{}, err
+				}
+
+				if !file.Merged {
+					if err := c.guardUnrecorded(ctx, root, file.Path, data, record[relative(root, file.Path)]); err != nil {
+						return rendering{}, err
+					}
 				}
 
 				if err := c.fs.WriteFile(file.Path, data); err != nil {

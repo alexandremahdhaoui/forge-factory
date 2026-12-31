@@ -16,6 +16,7 @@ package synccontroller_test
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -248,4 +249,76 @@ func TestAnOlderVersionThatAPersonWroteIsNeverAReasonToLowerTheDeclaration(t *te
 	w.replaceInGoMod(t, "yaml v1.5.0", "yaml v1.6.0")
 	require.NoError(t, w.sync(t))
 	require.Contains(t, w.read(t, w.goMod()), "../another", "the line of the person stays")
+}
+
+const cargoTomlOfAPerson = renderedCargoToml + "# a person\n"
+
+func loseTheRecord(t *testing.T, w *mergedWorkspace) {
+	t.Helper()
+
+	w.write(t, filepath.Join(w.root, filepath.FromSlash(synccontroller.GeneratedManifestPath)), `{"version":1,"files":[]}`)
+}
+
+func TestASyncOfOneMemberKeepsTheProtectionOfTheFilesOfAllOthers(t *testing.T) {
+	t.Parallel()
+
+	w := syncedMergedWorkspace(t)
+	_, err := w.c.Sync(t.Context(), parse(t, mergedFactory), w.root, "golden-go")
+	require.NoError(t, err)
+
+	cargo := filepath.Join(w.root, "Cargo.toml")
+	w.write(t, cargo, cargoTomlOfAPerson)
+
+	require.ErrorIs(t, w.sync(t), synccontroller.ErrDiffersFromLastRender)
+	require.Equal(t, cargoTomlOfAPerson, w.read(t, cargo))
+}
+
+func TestAChangedFileWithoutARecordIsRefusedByNameAlsoAfterALock(t *testing.T) {
+	t.Parallel()
+
+	w := syncedMergedWorkspace(t)
+	cargo := filepath.Join(w.root, "Cargo.toml")
+	w.write(t, cargo, cargoTomlOfAPerson)
+	loseTheRecord(t, w)
+
+	for _, before := range []func(*testing.T) error{func(*testing.T) error { return nil }, w.lock} {
+		require.NoError(t, before(t))
+
+		err := w.sync(t)
+		require.ErrorIs(t, err, synccontroller.ErrNoRecordedDigest)
+		require.ErrorContains(t, err, "mv Cargo.toml Cargo.toml.bak && forge-factory sync")
+		require.Equal(t, cargoTomlOfAPerson, w.read(t, cargo))
+	}
+
+	require.NoError(t, os.Rename(cargo, cargo+".bak"))
+	require.NoError(t, w.sync(t))
+	require.Equal(t, renderedCargoToml, w.read(t, cargo))
+	require.Equal(t, cargoTomlOfAPerson, w.read(t, cargo+".bak"))
+}
+
+func TestAFileWithoutARecordThatHoldsTheRenderIsRecordedAgain(t *testing.T) {
+	t.Parallel()
+
+	w := syncedMergedWorkspace(t)
+	loseTheRecord(t, w)
+
+	require.NoError(t, w.sync(t))
+	require.NotEmpty(t, w.recorded(t, "Cargo.toml").SHA256)
+}
+
+func TestASyncReplacesAChangedFileThatTakeSavedEvenAfterAnotherBackup(t *testing.T) {
+	t.Parallel()
+
+	w := syncedMergedWorkspace(t)
+	cargo := filepath.Join(w.root, "Cargo.toml")
+	w.write(t, cargo+".bak", "an older change\n")
+	w.write(t, cargo, cargoTomlOfAPerson)
+
+	report, err := w.c.Take(w.root, "Cargo.toml")
+	require.NoError(t, err)
+	require.Equal(t, "Cargo.toml.bak.2", report.Backup)
+
+	require.NoError(t, w.sync(t))
+	require.Equal(t, renderedCargoToml, w.read(t, cargo))
+	require.Equal(t, cargoTomlOfAPerson, w.read(t, cargo+".bak.2"))
 }
