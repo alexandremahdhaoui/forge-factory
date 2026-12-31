@@ -22,6 +22,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -684,6 +685,12 @@ func (d *Driver) runCheckout(
 		return err
 	}
 
+	if slices.Contains(result.Copies, DefaultPath) {
+		if f, err = d.reread(f, path); err != nil {
+			return err
+		}
+	}
+
 	if err := d.runSync(ctx, f, path, root); err != nil {
 		return err
 	}
@@ -700,6 +707,25 @@ func (d *Driver) runCheckout(
 	}
 
 	return nil
+}
+
+func (d *Driver) reread(before config.Factory, path string) (config.Factory, error) {
+	raw, err := d.fs.ReadFile(path)
+	if err != nil {
+		return config.Factory{}, err
+	}
+
+	f, err := config.Parse(raw)
+	if err != nil {
+		return config.Factory{}, fmt.Errorf("reading %s: %w", path, err)
+	}
+
+	atItsHead := before.Register != nil && before.Register.Revision == ""
+	if atItsHead && f.Register != nil {
+		f.Register.Revision = ""
+	}
+
+	return f, nil
 }
 
 func parseFlags(fs *flag.FlagSet, args []string) error {

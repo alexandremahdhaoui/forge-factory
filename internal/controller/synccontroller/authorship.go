@@ -25,6 +25,8 @@ import (
 	"strings"
 
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/fsadapter"
+	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/gitadapter"
+	"github.com/alexandremahdhaoui/forge-factory/pkg/config"
 )
 
 var ErrNoRecordedDigest = errors.New("a file differs from its render, and nothing says who wrote it")
@@ -32,6 +34,25 @@ var ErrNoRecordedDigest = errors.New("a file differs from its render, and nothin
 type origin struct {
 	known     bool
 	gitSHA256 string
+}
+
+func MembersThatABuildReads(f config.Factory) []string {
+	var state string
+
+	if f.State != nil {
+		path, _ := f.State.Spec["path"].(string)
+		state = filepath.Clean(path)
+	}
+
+	members := map[string]bool{}
+
+	for _, repo := range f.Repos {
+		if repo.Name != state {
+			members[repo.Name] = true
+		}
+	}
+
+	return sortedKeys(members)
 }
 
 func ReadLocks(fs fsadapter.FS, root string) (Record, error) {
@@ -64,15 +85,23 @@ func ReadLocks(fs fsadapter.FS, root string) (Record, error) {
 	return locks, nil
 }
 
-func (c *Controller) originOf(ctx context.Context, root, path string, recorded RenderedFile) (origin, error) {
-	rel := relative(root, path)
+func OriginIsKnown(
+	ctx context.Context, fs fsadapter.FS, git gitadapter.Git, root, rel string, recorded RenderedFile,
+) (bool, error) {
+	found, err := originIn(ctx, fs, git, root, rel, recorded)
 
-	committed, err := c.digestInGit(ctx, root, rel)
+	return found.known, err
+}
+
+func originIn(
+	ctx context.Context, fs fsadapter.FS, git gitadapter.Git, root, rel string, recorded RenderedFile,
+) (origin, error) {
+	committed, err := DigestInGit(ctx, git, root, rel)
 	if err != nil {
 		return origin{}, err
 	}
 
-	content, exists, err := beforeRendering(c.fs, path)
+	content, exists, err := beforeRendering(fs, filepath.Join(root, filepath.FromSlash(rel)))
 	if err != nil {
 		return origin{}, err
 	}
@@ -87,19 +116,23 @@ func (c *Controller) originOf(ctx context.Context, root, path string, recorded R
 	}, nil
 }
 
+func (c *Controller) originOf(ctx context.Context, root, path string, recorded RenderedFile) (origin, error) {
+	return originIn(ctx, c.fs, c.git, root, relative(root, path), recorded)
+}
+
 func (c *Controller) originOfARender(ctx context.Context, root, path string) (origin, error) {
-	committed, err := c.digestInGit(ctx, root, relative(root, path))
+	committed, err := DigestInGit(ctx, c.git, root, relative(root, path))
 
 	return origin{known: true, gitSHA256: committed}, err
 }
 
-func (c *Controller) digestInGit(ctx context.Context, root, rel string) (string, error) {
+func DigestInGit(ctx context.Context, git gitadapter.Git, root, rel string) (string, error) {
 	member, file, inMember := strings.Cut(rel, "/")
 	if !inMember {
 		return "", nil
 	}
 
-	content, inGit, err := c.git.Show(ctx, filepath.Join(root, member), "HEAD", file)
+	content, inGit, err := git.Show(ctx, filepath.Join(root, member), "HEAD", file)
 	if err != nil {
 		return "", fmt.Errorf("comparing %s with git: %w", rel, err)
 	}
@@ -121,7 +154,7 @@ func (c *Controller) mayHoldAChangeOfAPerson(ctx context.Context, root, path str
 		return false, err
 	}
 
-	committed, err := c.digestInGit(ctx, root, relative(root, path))
+	committed, err := DigestInGit(ctx, c.git, root, relative(root, path))
 	if err != nil || Digest(existing) == committed {
 		return false, err
 	}

@@ -22,6 +22,7 @@ import (
 	"testing"
 
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/synccontroller"
+	"github.com/alexandremahdhaoui/forge-factory/pkg/config"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
@@ -177,6 +178,39 @@ func TestALockFileAtTheRootThatThePersonChangedIsNamedAndGetsNoDigest(t *testing
 	require.NoError(t, err)
 	require.JSONEq(t, `{"version":1,"locks":[{"path":"Cargo.lock"}]}`, h.wrote["/w/.forge/dependency-locks.json"])
 	require.Contains(t, strings.Join(report.Notes, "\n"), "Cargo.lock holds a content")
+}
+
+func TestTheRecordNamesEachMemberButNotTheRepositoryThatHoldsTheState(t *testing.T) {
+	t.Parallel()
+
+	f := parse(t, twoMemberFactory)
+	require.Equal(t, []string{"golden-go", "other-go"}, synccontroller.MembersThatABuildReads(f))
+
+	f.State = &config.State{Spec: map[string]any{"path": "./other-go"}}
+	require.Equal(t, []string{"golden-go"}, synccontroller.MembersThatABuildReads(f))
+}
+
+func TestTheRecordNamesAllMembersAlsoAfterASyncOfOneMemberAndAfterATake(t *testing.T) {
+	t.Parallel()
+
+	const members = "\"members\": [\n    \"golden-go\",\n    \"golden-rust\"\n  ]"
+
+	w := syncedMergedWorkspace(t)
+	require.Contains(t, w.generatedRecord(t), members)
+
+	_, err := w.c.Sync(t.Context(), parse(t, mergedFactory), w.root, "golden-go")
+	require.NoError(t, err)
+	require.Contains(t, w.generatedRecord(t), members)
+
+	_, err = w.c.Take(w.root, "Cargo.toml")
+	require.NoError(t, err)
+	require.Contains(t, w.generatedRecord(t), members)
+}
+
+func (w *mergedWorkspace) generatedRecord(t *testing.T) string {
+	t.Helper()
+
+	return w.read(t, filepath.Join(w.root, filepath.FromSlash(synccontroller.GeneratedManifestPath)))
 }
 
 func theContentOfGit(w *mergedWorkspace, t *testing.T) {

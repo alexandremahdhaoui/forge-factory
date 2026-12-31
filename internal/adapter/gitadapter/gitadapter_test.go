@@ -134,6 +134,41 @@ func TestDirtyIsTrueWhenStatusPrintsAnything(t *testing.T) {
 	require.False(t, clean)
 }
 
+func TestChangedFilesNamesEachFileAlsoWithASpaceInItsName(t *testing.T) {
+	r := execadaptermock.NewMockRunner(t)
+	r.EXPECT().Run(mock.Anything, "/repo", "git", "status", "--porcelain", "-z", "--untracked-files=all", "--no-renames").
+		Return(ok(" M main.go\x00?? a directory/new file.md\x00"), nil).Once()
+
+	files, err := gitadapter.New(r).ChangedFiles(context.Background(), "/repo")
+	require.NoError(t, err)
+	require.Equal(t, []string{"main.go", "a directory/new file.md"}, files)
+}
+
+func TestACommitIsHeldWhenGitFindsIt(t *testing.T) {
+	for exitCode, want := range map[int]bool{0: true, 128: false} {
+		r := execadaptermock.NewMockRunner(t)
+		r.EXPECT().Run(mock.Anything, "/repo", "git", "cat-file", "-e", "abc^{commit}").
+			Return(execadapter.Result{ExitCode: exitCode}, nil).Once()
+
+		held, err := gitadapter.New(r).HoldsCommit(context.Background(), "/repo", "abc")
+		require.NoError(t, err)
+		require.Equal(t, want, held)
+	}
+}
+
+func TestACommitThatNoBranchHoldsIsNamed(t *testing.T) {
+	for holder, want := range map[string]string{"abc commit\trefs/heads/main\n": "", "": "abc"} {
+		r := execadaptermock.NewMockRunner(t)
+		r.EXPECT().Run(mock.Anything, "/repo", "git", "for-each-ref", "--count=1", "--contains", "HEAD", "refs/heads", "refs/remotes", "refs/tags").
+			Return(ok(holder), nil).Once()
+		r.EXPECT().Run(mock.Anything, "/repo", "git", "rev-parse", "HEAD").Return(ok("abc\n"), nil).Maybe()
+
+		commit, err := gitadapter.New(r).CommitOnNoBranch(context.Background(), "/repo")
+		require.NoError(t, err)
+		require.Equal(t, want, commit)
+	}
+}
+
 func TestAddAndCommit(t *testing.T) {
 	r := execadaptermock.NewMockRunner(t)
 	r.EXPECT().Run(mock.Anything, "/repo", "git", "add", ".").Return(ok(""), nil).Once()
@@ -221,7 +256,7 @@ func TestCheckoutMovesARepoOntoOneCommit(t *testing.T) {
 	runner := execadaptermock.NewMockRunner(t)
 	runner.EXPECT().Run(mock.Anything, "/w/a", "git", "status", "--porcelain").
 		Return(execadapter.Result{}, nil).Once()
-	runner.EXPECT().Run(mock.Anything, "/w/a", "git", "checkout", "--detach", "aaa").
+	runner.EXPECT().Run(mock.Anything, "/w/a", "git", "checkout", "--no-overwrite-ignore", "--detach", "aaa").
 		Return(execadapter.Result{}, nil).Once()
 
 	require.NoError(t, gitadapter.New(runner).Checkout(t.Context(), "/w/a", "aaa"))
@@ -444,4 +479,66 @@ func TestShowFindsNoFileInARepositoryWithoutACommit(t *testing.T) {
 	_, found, err := gitadapter.New(r).Show(context.Background(), "/repo", "HEAD", "go.mod")
 	require.NoError(t, err)
 	require.False(t, found)
+}
+
+func TestStagedAndAddedFilesAreNamedAlsoWithASpaceInTheirName(t *testing.T) {
+	for name, one := range map[string]struct {
+		args []any
+		read func(*gitadapter.CLI) ([]string, error)
+	}{
+		"staged": {
+			args: []any{"diff", "--cached", "--name-only", "-z", "--no-renames"},
+			read: func(g *gitadapter.CLI) ([]string, error) { return g.StagedFiles(t.Context(), "/repo") },
+		},
+		"added": {
+			args: []any{"diff", "--name-only", "-z", "--no-renames", "--diff-filter=A", "HEAD", "abc"},
+			read: func(g *gitadapter.CLI) ([]string, error) { return g.AddedFiles(t.Context(), "/repo", "abc") },
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := execadaptermock.NewMockRunner(t)
+			r.EXPECT().Run(mock.Anything, "/repo", "git", one.args...).
+				Return(ok("go.mod\x00a directory/new file.md\x00"), nil).Once()
+
+			files, err := one.read(gitadapter.New(r))
+			require.NoError(t, err)
+			require.Equal(t, []string{"go.mod", "a directory/new file.md"}, files)
+		})
+	}
+}
+
+func TestACommitHoldsAFileWhenGitFindsItsContentAtThePath(t *testing.T) {
+	for answer, want := range map[string]bool{"abc\n": true, "": false} {
+		r := execadaptermock.NewMockRunner(t)
+		r.EXPECT().Run(mock.Anything, "/w/a", "git", "hash-object", "--no-filters", "/w/forge-ci.yaml").
+			Return(ok("0123\n"), nil).Once()
+		r.EXPECT().Run(mock.Anything, "/w/a", "git", "log", "--all", "--max-count=1", "--format=%H",
+			"--find-object=0123", "--", "workspace/forge-ci.yaml").Return(ok(answer), nil).Once()
+
+		held, err := gitadapter.New(r).AnyCommitHolds(t.Context(), "/w/a", "workspace/forge-ci.yaml", "/w/forge-ci.yaml")
+		require.NoError(t, err)
+		require.Equal(t, want, held)
+	}
+}
+
+func TestTheUntrackedFilesOfADirectoryAreNamedAlsoWhenGitIgnoresThem(t *testing.T) {
+	r := execadaptermock.NewMockRunner(t)
+	r.EXPECT().Run(mock.Anything, "/repo", "git", "--literal-pathspecs", "ls-files", "--others", "-z", "--", "tools").
+		Return(ok("tools/a file\x00tools/another\x00"), nil).Once()
+
+	files, err := gitadapter.New(r).UntrackedFiles(t.Context(), "/repo", "tools")
+	require.NoError(t, err)
+	require.Equal(t, []string{"tools/a file", "tools/another"}, files)
+}
+
+func TestACommitHeldAPathWhenGitFindsAChangeOfIt(t *testing.T) {
+	for answer, want := range map[string]bool{"abc\n": true, "": false} {
+		r := execadaptermock.NewMockRunner(t)
+		r.EXPECT().Run(mock.Anything, "/repo", "git", "log", "--all", "--max-count=1", "--format=%H", "--", "workspace/forge-ci.yaml").
+			Return(ok(answer), nil).Once()
+
+		held, err := gitadapter.New(r).AnyCommitNames(t.Context(), "/repo", "workspace/forge-ci.yaml")
+		require.NoError(t, err)
+		require.Equal(t, want, held)
+	}
 }

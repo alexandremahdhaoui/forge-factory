@@ -135,6 +135,8 @@ func (f *fakeFS) Exists(path string) (bool, error) {
 
 func (f *fakeFS) IsDir(path string) (bool, error) { return f.dirs[path], nil }
 
+func (f *fakeFS) IsLink(string) (bool, error) { return false, nil }
+
 func (f *fakeFS) List(dir string) ([]string, error) { return nil, nil }
 
 func (f *fakeFS) Remove(path string) error { return nil }

@@ -156,6 +156,7 @@ func New(
 
 func (c *Controller) Sync(ctx context.Context, f config.Factory, root, only string) (Report, error) {
 	members := f.Repos
+	named := MembersThatABuildReads(f)
 	f = restrictTo(f, only)
 
 	if err := c.requireClones(f, root); err != nil {
@@ -207,7 +208,7 @@ func (c *Controller) Sync(ctx context.Context, f config.Factory, root, only stri
 
 	maps.Copy(rendered.digests, settled)
 
-	if err := c.recordGenerated(root, rendered.recorded(), rendered.digests, &report); err != nil {
+	if err := c.recordGenerated(root, named, rendered.recorded(), rendered.digests, &report); err != nil {
 		return Report{}, err
 	}
 
@@ -373,6 +374,7 @@ func (c *Controller) trackedVersion(ctx context.Context, f config.Factory, root,
 }
 
 func (c *Controller) Lock(ctx context.Context, f config.Factory, root, only string) (Report, error) {
+	named := MembersThatABuildReads(f)
 	f = restrictTo(f, only)
 
 	report := Report{
@@ -405,7 +407,7 @@ func (c *Controller) Lock(ctx context.Context, f config.Factory, root, only stri
 		return Report{}, err
 	}
 
-	if err := c.recordGenerated(root, rendered.recorded(), entries, &report); err != nil {
+	if err := c.recordGenerated(root, named, rendered.recorded(), entries, &report); err != nil {
 		return Report{}, err
 	}
 
@@ -522,6 +524,7 @@ type lockManifest struct {
 
 type generatedManifest struct {
 	Version int            `json:"version"`
+	Members []string       `json:"members,omitempty"`
 	Files   []RenderedFile `json:"files"`
 }
 
@@ -560,26 +563,35 @@ func Digest(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func ReadRecord(fs fsadapter.FS, root string) (Record, error) {
+func readManifest(fs fsadapter.FS, root string) (generatedManifest, error) {
 	target := filepath.Join(root, filepath.FromSlash(GeneratedManifestPath))
 
 	exists, err := fs.Exists(target)
 	if err != nil {
-		return nil, fmt.Errorf("reading the render record at %s: %w", target, err)
+		return generatedManifest{}, fmt.Errorf("reading the render record at %s: %w", target, err)
 	}
 
 	if !exists {
-		return Record{}, nil
+		return generatedManifest{}, nil
 	}
 
 	raw, err := fs.ReadFile(target)
 	if err != nil {
-		return nil, fmt.Errorf("reading the render record at %s: %w", target, err)
+		return generatedManifest{}, fmt.Errorf("reading the render record at %s: %w", target, err)
 	}
 
 	var manifest generatedManifest
 	if err := json.Unmarshal(raw, &manifest); err != nil {
-		return nil, fmt.Errorf("reading the render record at %s: %w", target, err)
+		return generatedManifest{}, fmt.Errorf("reading the render record at %s: %w", target, err)
+	}
+
+	return manifest, nil
+}
+
+func ReadRecord(fs fsadapter.FS, root string) (Record, error) {
+	manifest, err := readManifest(fs, root)
+	if err != nil {
+		return nil, err
 	}
 
 	out := make(Record, len(manifest.Files))
@@ -608,7 +620,7 @@ func (c *Controller) guard(ctx context.Context, root, path string, record Record
 		return refusal
 	}
 
-	committed, err := c.digestInGit(ctx, root, relative(root, path))
+	committed, err := DigestInGit(ctx, c.git, root, relative(root, path))
 	if err != nil {
 		return err
 	}
@@ -775,13 +787,22 @@ func handEditedError(root, path string) error {
 }
 
 func WriteRecord(fs fsadapter.FS, root string, paths []string, entries Record) (string, bool, error) {
+	before, err := readManifest(fs, root)
+	if err != nil {
+		return "", false, err
+	}
+
+	return writeRecord(fs, root, before.Members, paths, entries)
+}
+
+func writeRecord(fs fsadapter.FS, root string, members, paths []string, entries Record) (string, bool, error) {
 	previous, err := ReadRecord(fs, root)
 	if err != nil {
 		return "", false, err
 	}
 
 	seen := map[string]bool{}
-	manifest := generatedManifest{Version: 1, Files: []RenderedFile{}}
+	manifest := generatedManifest{Version: 1, Members: members, Files: []RenderedFile{}}
 
 	for _, path := range paths {
 		rel := relative(root, path)
@@ -889,8 +910,8 @@ func (r rendering) entryOf(path string, raw []byte) (RenderedFile, error) {
 	return RenderedFile{Versions: versions}, nil
 }
 
-func (c *Controller) recordGenerated(root string, paths []string, entries Record, report *Report) error {
-	target, changed, err := WriteRecord(c.fs, root, paths, entries)
+func (c *Controller) recordGenerated(root string, members, paths []string, entries Record, report *Report) error {
+	target, changed, err := writeRecord(c.fs, root, members, paths, entries)
 	if err != nil {
 		return err
 	}

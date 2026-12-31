@@ -24,18 +24,14 @@ import (
 type FS interface {
 	ReadFile(path string) ([]byte, error)
 	WriteFile(path string, data []byte) error
-	// WriteExecutable writes an executable file. The store's blobs are
-	// written this way: immutable once in place.
 	WriteExecutable(path string, data []byte) error
 	MkdirAll(path string) error
 	Exists(path string) (bool, error)
 	IsDir(path string) (bool, error)
+	IsLink(path string) (bool, error)
 	List(dir string) ([]string, error)
 	Remove(path string) error
-	// Rename moves a file atomically; the store stages into tmp and renames
-	// into the blob tree so a half-written blob is never visible.
 	Rename(old, new string) error
-	// Symlink links newname to target, replacing an existing link.
 	Symlink(target, link string) error
 }
 
@@ -133,6 +129,19 @@ func (OS) IsDir(path string) (bool, error) {
 	info, err := os.Stat(path)
 	if err == nil {
 		return info.IsDir(), nil
+	}
+
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+
+	return false, fmt.Errorf("inspecting %s: %w", path, err)
+}
+
+func (OS) IsLink(path string) (bool, error) {
+	info, err := os.Lstat(path)
+	if err == nil {
+		return info.Mode()&os.ModeSymlink != 0, nil
 	}
 
 	if os.IsNotExist(err) {

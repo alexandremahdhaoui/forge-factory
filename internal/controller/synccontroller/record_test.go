@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/execadapter"
@@ -38,10 +39,19 @@ const goMod = "module example.com/g\n"
 func recordDocument(t *testing.T, entries ...synccontroller.RenderedFile) []byte {
 	t.Helper()
 
+	var members []string
+
+	for _, entry := range entries {
+		if member, _, inMember := strings.Cut(entry.Path, "/"); inMember {
+			members = append(members, member)
+		}
+	}
+
 	raw, err := json.MarshalIndent(struct {
 		Version int                           `json:"version"`
+		Members []string                      `json:"members,omitempty"`
 		Files   []synccontroller.RenderedFile `json:"files"`
-	}{Version: 1, Files: entries}, "", "  ")
+	}{Version: 1, Members: members, Files: entries}, "", "  ")
 	require.NoError(t, err)
 
 	return append(raw, '\n')

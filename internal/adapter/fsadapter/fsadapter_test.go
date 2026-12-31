@@ -237,3 +237,16 @@ func TestWriteFileRefusesADirectoryInItsPlace(t *testing.T) {
 	require.ErrorContains(t, fs.WriteFile(path, nil), "writing "+path)
 	require.ErrorContains(t, fs.WriteExecutable(path, nil), "writing "+path)
 }
+
+func TestALinkIsALinkAlsoWhenItsTargetDoesNotExist(t *testing.T) {
+	root := t.TempDir()
+	link, file := filepath.Join(root, "link"), filepath.Join(root, "file")
+	require.NoError(t, os.Symlink("/nowhere", link))
+	require.NoError(t, os.WriteFile(file, nil, 0o600))
+
+	for path, want := range map[string]bool{link: true, file: false, root: false, filepath.Join(root, "absent"): false} {
+		isLink, err := fsadapter.New().IsLink(path)
+		require.NoError(t, err)
+		require.Equal(t, want, isLink, path)
+	}
+}

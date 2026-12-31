@@ -769,7 +769,7 @@ func TestASyncRecordsCargoTomlAsTheRootCommandLeftItAndCargoLockWithNoDigest(t *
 
 	sum := sha256.Sum256([]byte("rewritten by cargo\n"))
 	assert.JSONEq(t,
-		fmt.Sprintf(`{"version":1,"files":[{"path":"Cargo.lock"},{"path":"Cargo.toml","sha256":"%x"}]}`, sum),
+		fmt.Sprintf(`{"version":1,"members":["golden-rust"],"files":[{"path":"Cargo.lock"},{"path":"Cargo.toml","sha256":"%x"}]}`, sum),
 		h.wrote["/w/.forge/factory-generated.json"])
 }
 
@@ -1973,7 +1973,7 @@ func TestARepeatedGeneratedPathIsRecordedOnce(t *testing.T) {
 	_, err := h.c.Sync(t.Context(), parse(t, factory), "/w", "")
 	require.NoError(t, err)
 
-	assert.JSONEq(t, `{"version":1,"files":[{"path":"golden-go/go.mod","sha256":"`+
+	assert.JSONEq(t, `{"version":1,"members":["golden-go"],"files":[{"path":"golden-go/go.mod","sha256":"`+
 		synccontroller.Digest([]byte("module example.com/g\n"))+`"}]}`,
 		h.wrote["/w/.forge/factory-generated.json"])
 }

@@ -196,6 +196,14 @@ concepts:
       A revision is a tuple of repo commits that a pipeline proved. checkout puts
       every member on the SHAs that revision names.
     detail: >-
+      checkout reads every member and the root first and moves no member when it
+      finds the work of a person. It names each file that git does not hold,
+      each file that somebody staged, each ignored file that the revision would
+      replace, each file at the root whose source the revision does not hold,
+      each commit that no branch holds, and each commit of the revision
+      that git does not find. A checkout that stopped completes when the same
+      command starts again. A lock file of unknown origin stays unknown after
+      checkout, because the state keeps both digests of its record.
       forge-factory speaks the transport in forge-revision-spec and imports
       forge-ci nowhere. Either tool works alone, and swapping the state engine
       moves both.

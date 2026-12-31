@@ -16,8 +16,6 @@ package revisioncontroller
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,6 +26,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/engineadapter"
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/fsadapter"
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/gitadapter"
+	"github.com/alexandremahdhaoui/forge-factory/internal/controller/synccontroller"
 	"github.com/alexandremahdhaoui/forge-factory/pkg/config"
 	"github.com/alexandremahdhaoui/forge-revision-spec/pkg/revisiontypes"
 )
@@ -69,15 +68,17 @@ type listOutput struct {
 }
 
 type lockRecord struct {
-	Revision string `json:"revision"`
-	Path     string `json:"path"`
-	SHA256   string `json:"sha256"`
-	Lockfile string `json:"lockfile"`
+	Revision  string `json:"revision"`
+	Path      string `json:"path"`
+	SHA256    string `json:"sha256"`
+	GitSHA256 string `json:"gitSha256"`
+	Lockfile  string `json:"lockfile"`
 }
 
 type Result struct {
 	Revision string            `json:"revision"`
 	Repos    map[string]string `json:"repos"`
+	Copies   []string          `json:"copies,omitempty"`
 }
 
 type Reviser interface {
@@ -158,41 +159,6 @@ func decode(id, payload string) (Revision, error) {
 	return rev, nil
 }
 
-func (c *Controller) Checkout(ctx context.Context, f config.Factory, root, id string) (Result, error) {
-	rev, err := c.Get(ctx, f, id)
-	if err != nil {
-		return Result{}, err
-	}
-
-	result := Result{Revision: rev.ID, Repos: map[string]string{}}
-
-	for _, repo := range f.Repos {
-		sha, ok := rev.Repos[repo.Name]
-		if !ok {
-			continue
-		}
-
-		dir := filepath.Join(root, repo.Name)
-
-		isRepo, err := c.git.IsRepo(ctx, dir)
-		if err != nil {
-			return Result{}, err
-		}
-
-		if !isRepo {
-			return Result{}, fmt.Errorf("%w: %s", ErrMissing, repo.Name)
-		}
-
-		if err := c.git.Checkout(ctx, dir, sha); err != nil {
-			return Result{}, err
-		}
-
-		result.Repos[repo.Name] = sha
-	}
-
-	return result, nil
-}
-
 func (c *Controller) RestoreLocks(
 	ctx context.Context,
 	f config.Factory,
@@ -214,7 +180,13 @@ func (c *Controller) RestoreLocks(
 
 	sort.Strings(listed.Keys)
 
+	recorded, err := c.recordedFiles(root)
+	if err != nil {
+		return nil, err
+	}
+
 	locks := make([]string, 0, len(listed.Keys))
+	restored := synccontroller.Record{}
 
 	for _, key := range listed.Keys {
 		var out getOutput
@@ -234,8 +206,9 @@ func (c *Controller) RestoreLocks(
 			return nil, fmt.Errorf("reading dependency lock %q: the payload is not a lock record: %w", key, err)
 		}
 
-		sum := sha256.Sum256([]byte(record.Lockfile))
-		if got := hex.EncodeToString(sum[:]); got != record.SHA256 {
+		ofUnknownOrigin := record.SHA256 == ""
+
+		if got := synccontroller.Digest([]byte(record.Lockfile)); !ofUnknownOrigin && got != record.SHA256 {
 			return nil, fmt.Errorf(
 				"restoring dependency lock %s: the content does not hash to the recorded sha256 "+
 					"(record says %s, the content hashes to %s)", record.Path, record.SHA256, got)
@@ -248,6 +221,10 @@ func (c *Controller) RestoreLocks(
 
 		target := filepath.Join(root, rel)
 
+		if err := c.refuseToOverwrite(ctx, root, record, recorded[record.Path]); err != nil {
+			return nil, err
+		}
+
 		if err := c.fs.MkdirAll(filepath.Dir(target)); err != nil {
 			return nil, fmt.Errorf("restoring dependency lock %s: %w", record.Path, err)
 		}
@@ -257,11 +234,36 @@ func (c *Controller) RestoreLocks(
 		}
 
 		locks = append(locks, record.Path)
+		restored[record.Path] = synccontroller.RenderedFile{SHA256: record.SHA256, GitSHA256: record.GitSHA256}
 	}
 
 	sort.Strings(locks)
 
+	if _, err := synccontroller.WriteLocks(c.fs, root, restored); err != nil {
+		return nil, err
+	}
+
 	return locks, nil
+}
+
+func (c *Controller) refuseToOverwrite(
+	ctx context.Context, root string, lock lockRecord, recorded synccontroller.RenderedFile,
+) error {
+	known, err := synccontroller.OriginIsKnown(ctx, c.fs, c.git, root, lock.Path, recorded)
+	if err != nil || known {
+		return err
+	}
+
+	onDisk, err := c.fs.ReadFile(filepath.Join(root, filepath.FromSlash(lock.Path)))
+	if err != nil {
+		return fmt.Errorf("restoring dependency lock %s: %w", lock.Path, err)
+	}
+
+	if string(onDisk) == lock.Lockfile {
+		return nil
+	}
+
+	return fmt.Errorf("restoring dependency lock %s: %w", lock.Path, ErrWorkOfAPerson)
 }
 
 func specWithLockKind(spec map[string]any) map[string]any {

@@ -19,6 +19,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -37,6 +38,14 @@ type Git interface {
 	RemoteSHA(ctx context.Context, url, ref string) (string, error)
 	Dirty(ctx context.Context, dir string) (bool, error)
 	Checkout(ctx context.Context, dir, sha string) error
+	ChangedFiles(ctx context.Context, dir string) ([]string, error)
+	StagedFiles(ctx context.Context, dir string) ([]string, error)
+	AddedFiles(ctx context.Context, dir, sha string) ([]string, error)
+	UntrackedFiles(ctx context.Context, dir, path string) ([]string, error)
+	AnyCommitNames(ctx context.Context, dir, path string) (bool, error)
+	AnyCommitHolds(ctx context.Context, dir, path, file string) (bool, error)
+	HoldsCommit(ctx context.Context, dir, sha string) (bool, error)
+	CommitOnNoBranch(ctx context.Context, dir string) (string, error)
 	LatestTag(ctx context.Context, dir string) (string, error)
 	Fetch(ctx context.Context, dir string) error
 	WorktreeHash(ctx context.Context, dir string) (string, error)
@@ -219,9 +228,101 @@ func (g *CLI) Checkout(ctx context.Context, dir, sha string) error {
 		return fmt.Errorf("checking out %s in %s: the worktree has uncommitted changes", sha, dir)
 	}
 
-	_, err = g.run(ctx, dir, "checking out "+sha, "checkout", "--detach", sha)
+	_, err = g.run(ctx, dir, "checking out "+sha, "checkout", "--no-overwrite-ignore", "--detach", sha)
 
 	return err
+}
+
+func (g *CLI) ChangedFiles(ctx context.Context, dir string) ([]string, error) {
+	status, err := g.run(ctx, dir, "reading status of "+dir,
+		"status", "--porcelain", "-z", "--untracked-files=all", "--no-renames")
+	if err != nil {
+		return nil, err
+	}
+
+	const widthOfTheMark = len("?? ")
+
+	var files []string
+
+	for line := range strings.SplitSeq(status.Stdout, "\x00") {
+		if len(line) > widthOfTheMark {
+			files = append(files, line[widthOfTheMark:])
+		}
+	}
+
+	return files, nil
+}
+
+func (g *CLI) StagedFiles(ctx context.Context, dir string) ([]string, error) {
+	return g.names(ctx, dir, "reading the index of "+dir, "diff", "--cached", "--name-only", "-z", "--no-renames")
+}
+
+func (g *CLI) AddedFiles(ctx context.Context, dir, sha string) ([]string, error) {
+	return g.names(ctx, dir, "comparing "+dir+" with "+sha,
+		"diff", "--name-only", "-z", "--no-renames", "--diff-filter=A", "HEAD", sha)
+}
+
+func (g *CLI) UntrackedFiles(ctx context.Context, dir, path string) ([]string, error) {
+	return g.names(ctx, dir, "listing the untracked files of "+path,
+		"--literal-pathspecs", "ls-files", "--others", "-z", "--", path)
+}
+
+func (g *CLI) AnyCommitNames(ctx context.Context, dir, path string) (bool, error) {
+	commit, err := g.run(ctx, dir, "looking for a commit of "+dir+" with "+path,
+		"log", "--all", "--max-count=1", "--format=%H", "--", path)
+	if err != nil {
+		return false, err
+	}
+
+	return strings.TrimSpace(commit.Stdout) != "", nil
+}
+
+func (g *CLI) names(ctx context.Context, dir, what string, args ...string) ([]string, error) {
+	res, err := g.run(ctx, dir, what, args...)
+	if err != nil {
+		return nil, err
+	}
+
+	return strings.FieldsFunc(res.Stdout, func(r rune) bool { return r == 0 }), nil
+}
+
+func (g *CLI) AnyCommitHolds(ctx context.Context, dir, path, file string) (bool, error) {
+	absolute, err := filepath.Abs(file)
+	if err != nil {
+		return false, fmt.Errorf("resolving %s: %w", file, err)
+	}
+
+	digest, err := g.run(ctx, dir, "reading the digest of "+file, "hash-object", "--no-filters", absolute)
+	if err != nil {
+		return false, err
+	}
+
+	commit, err := g.run(ctx, dir, "looking for a commit of "+dir+" that holds "+file,
+		"log", "--all", "--max-count=1", "--format=%H", "--find-object="+strings.TrimSpace(digest.Stdout), "--", path)
+	if err != nil {
+		return false, err
+	}
+
+	return strings.TrimSpace(commit.Stdout) != "", nil
+}
+
+func (g *CLI) HoldsCommit(ctx context.Context, dir, sha string) (bool, error) {
+	res, err := g.runner.Run(ctx, dir, "git", "cat-file", "-e", sha+"^{commit}")
+	if err != nil {
+		return false, fmt.Errorf("looking for the commit %s in %s: %w", sha, dir, err)
+	}
+
+	return res.ExitCode == 0, nil
+}
+
+func (g *CLI) CommitOnNoBranch(ctx context.Context, dir string) (string, error) {
+	holders, err := g.run(ctx, dir, "looking for a branch that holds the commit of "+dir,
+		"for-each-ref", "--count=1", "--contains", "HEAD", "refs/heads", "refs/remotes", "refs/tags")
+	if err != nil || strings.TrimSpace(holders.Stdout) != "" {
+		return "", err
+	}
+
+	return g.HeadSHA(ctx, dir)
 }
 
 func (g *CLI) Fetch(ctx context.Context, dir string) error {

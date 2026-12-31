@@ -109,6 +109,80 @@ func (_c *MockGit_Add_Call) RunAndReturn(run func(ctx context.Context, dir strin
 	return _c
 }
 
+// AddedFiles provides a mock function for the type MockGit
+func (_mock *MockGit) AddedFiles(ctx context.Context, dir string, sha string) ([]string, error) {
+	ret := _mock.Called(ctx, dir, sha)
+
+	if len(ret) == 0 {
+		panic("no return value specified for AddedFiles")
+	}
+
+	var r0 []string
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, string) ([]string, error)); ok {
+		return returnFunc(ctx, dir, sha)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, string) []string); ok {
+		r0 = returnFunc(ctx, dir, sha)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]string)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string, string) error); ok {
+		r1 = returnFunc(ctx, dir, sha)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockGit_AddedFiles_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'AddedFiles'
+type MockGit_AddedFiles_Call struct {
+	*mock.Call
+}
+
+// AddedFiles is a helper method to define mock.On call
+//   - ctx context.Context
+//   - dir string
+//   - sha string
+func (_e *MockGit_Expecter) AddedFiles(ctx any, dir any, sha any) *MockGit_AddedFiles_Call {
+	return &MockGit_AddedFiles_Call{Call: _e.mock.On("AddedFiles", ctx, dir, sha)}
+}
+
+func (_c *MockGit_AddedFiles_Call) Run(run func(ctx context.Context, dir string, sha string)) *MockGit_AddedFiles_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockGit_AddedFiles_Call) Return(strings []string, err error) *MockGit_AddedFiles_Call {
+	_c.Call.Return(strings, err)
+	return _c
+}
+
+func (_c *MockGit_AddedFiles_Call) RunAndReturn(run func(ctx context.Context, dir string, sha string) ([]string, error)) *MockGit_AddedFiles_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // AheadBehind provides a mock function for the type MockGit
 func (_mock *MockGit) AheadBehind(ctx context.Context, dir string, ref string) (int, int, error) {
 	ret := _mock.Called(ctx, dir, ref)
@@ -183,6 +257,224 @@ func (_c *MockGit_AheadBehind_Call) Return(n int, n1 int, err error) *MockGit_Ah
 }
 
 func (_c *MockGit_AheadBehind_Call) RunAndReturn(run func(ctx context.Context, dir string, ref string) (int, int, error)) *MockGit_AheadBehind_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// AnyCommitHolds provides a mock function for the type MockGit
+func (_mock *MockGit) AnyCommitHolds(ctx context.Context, dir string, path string, file string) (bool, error) {
+	ret := _mock.Called(ctx, dir, path, file)
+
+	if len(ret) == 0 {
+		panic("no return value specified for AnyCommitHolds")
+	}
+
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, string, string) (bool, error)); ok {
+		return returnFunc(ctx, dir, path, file)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, string, string) bool); ok {
+		r0 = returnFunc(ctx, dir, path, file)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string, string, string) error); ok {
+		r1 = returnFunc(ctx, dir, path, file)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockGit_AnyCommitHolds_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'AnyCommitHolds'
+type MockGit_AnyCommitHolds_Call struct {
+	*mock.Call
+}
+
+// AnyCommitHolds is a helper method to define mock.On call
+//   - ctx context.Context
+//   - dir string
+//   - path string
+//   - file string
+func (_e *MockGit_Expecter) AnyCommitHolds(ctx any, dir any, path any, file any) *MockGit_AnyCommitHolds_Call {
+	return &MockGit_AnyCommitHolds_Call{Call: _e.mock.On("AnyCommitHolds", ctx, dir, path, file)}
+}
+
+func (_c *MockGit_AnyCommitHolds_Call) Run(run func(ctx context.Context, dir string, path string, file string)) *MockGit_AnyCommitHolds_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		var arg3 string
+		if args[3] != nil {
+			arg3 = args[3].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *MockGit_AnyCommitHolds_Call) Return(b bool, err error) *MockGit_AnyCommitHolds_Call {
+	_c.Call.Return(b, err)
+	return _c
+}
+
+func (_c *MockGit_AnyCommitHolds_Call) RunAndReturn(run func(ctx context.Context, dir string, path string, file string) (bool, error)) *MockGit_AnyCommitHolds_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// AnyCommitNames provides a mock function for the type MockGit
+func (_mock *MockGit) AnyCommitNames(ctx context.Context, dir string, path string) (bool, error) {
+	ret := _mock.Called(ctx, dir, path)
+
+	if len(ret) == 0 {
+		panic("no return value specified for AnyCommitNames")
+	}
+
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, string) (bool, error)); ok {
+		return returnFunc(ctx, dir, path)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, string) bool); ok {
+		r0 = returnFunc(ctx, dir, path)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string, string) error); ok {
+		r1 = returnFunc(ctx, dir, path)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockGit_AnyCommitNames_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'AnyCommitNames'
+type MockGit_AnyCommitNames_Call struct {
+	*mock.Call
+}
+
+// AnyCommitNames is a helper method to define mock.On call
+//   - ctx context.Context
+//   - dir string
+//   - path string
+func (_e *MockGit_Expecter) AnyCommitNames(ctx any, dir any, path any) *MockGit_AnyCommitNames_Call {
+	return &MockGit_AnyCommitNames_Call{Call: _e.mock.On("AnyCommitNames", ctx, dir, path)}
+}
+
+func (_c *MockGit_AnyCommitNames_Call) Run(run func(ctx context.Context, dir string, path string)) *MockGit_AnyCommitNames_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockGit_AnyCommitNames_Call) Return(b bool, err error) *MockGit_AnyCommitNames_Call {
+	_c.Call.Return(b, err)
+	return _c
+}
+
+func (_c *MockGit_AnyCommitNames_Call) RunAndReturn(run func(ctx context.Context, dir string, path string) (bool, error)) *MockGit_AnyCommitNames_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// ChangedFiles provides a mock function for the type MockGit
+func (_mock *MockGit) ChangedFiles(ctx context.Context, dir string) ([]string, error) {
+	ret := _mock.Called(ctx, dir)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ChangedFiles")
+	}
+
+	var r0 []string
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) ([]string, error)); ok {
+		return returnFunc(ctx, dir)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) []string); ok {
+		r0 = returnFunc(ctx, dir)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]string)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string) error); ok {
+		r1 = returnFunc(ctx, dir)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockGit_ChangedFiles_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ChangedFiles'
+type MockGit_ChangedFiles_Call struct {
+	*mock.Call
+}
+
+// ChangedFiles is a helper method to define mock.On call
+//   - ctx context.Context
+//   - dir string
+func (_e *MockGit_Expecter) ChangedFiles(ctx any, dir any) *MockGit_ChangedFiles_Call {
+	return &MockGit_ChangedFiles_Call{Call: _e.mock.On("ChangedFiles", ctx, dir)}
+}
+
+func (_c *MockGit_ChangedFiles_Call) Run(run func(ctx context.Context, dir string)) *MockGit_ChangedFiles_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockGit_ChangedFiles_Call) Return(strings []string, err error) *MockGit_ChangedFiles_Call {
+	_c.Call.Return(strings, err)
+	return _c
+}
+
+func (_c *MockGit_ChangedFiles_Call) RunAndReturn(run func(ctx context.Context, dir string) ([]string, error)) *MockGit_ChangedFiles_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -376,6 +668,72 @@ func (_c *MockGit_Commit_Call) RunAndReturn(run func(ctx context.Context, dir st
 	return _c
 }
 
+// CommitOnNoBranch provides a mock function for the type MockGit
+func (_mock *MockGit) CommitOnNoBranch(ctx context.Context, dir string) (string, error) {
+	ret := _mock.Called(ctx, dir)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CommitOnNoBranch")
+	}
+
+	var r0 string
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) (string, error)); ok {
+		return returnFunc(ctx, dir)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) string); ok {
+		r0 = returnFunc(ctx, dir)
+	} else {
+		r0 = ret.Get(0).(string)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string) error); ok {
+		r1 = returnFunc(ctx, dir)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockGit_CommitOnNoBranch_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CommitOnNoBranch'
+type MockGit_CommitOnNoBranch_Call struct {
+	*mock.Call
+}
+
+// CommitOnNoBranch is a helper method to define mock.On call
+//   - ctx context.Context
+//   - dir string
+func (_e *MockGit_Expecter) CommitOnNoBranch(ctx any, dir any) *MockGit_CommitOnNoBranch_Call {
+	return &MockGit_CommitOnNoBranch_Call{Call: _e.mock.On("CommitOnNoBranch", ctx, dir)}
+}
+
+func (_c *MockGit_CommitOnNoBranch_Call) Run(run func(ctx context.Context, dir string)) *MockGit_CommitOnNoBranch_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockGit_CommitOnNoBranch_Call) Return(s string, err error) *MockGit_CommitOnNoBranch_Call {
+	_c.Call.Return(s, err)
+	return _c
+}
+
+func (_c *MockGit_CommitOnNoBranch_Call) RunAndReturn(run func(ctx context.Context, dir string) (string, error)) *MockGit_CommitOnNoBranch_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Dirty provides a mock function for the type MockGit
 func (_mock *MockGit) Dirty(ctx context.Context, dir string) (bool, error) {
 	ret := _mock.Called(ctx, dir)
@@ -561,6 +919,78 @@ func (_c *MockGit_HeadSHA_Call) Return(s string, err error) *MockGit_HeadSHA_Cal
 }
 
 func (_c *MockGit_HeadSHA_Call) RunAndReturn(run func(ctx context.Context, dir string) (string, error)) *MockGit_HeadSHA_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// HoldsCommit provides a mock function for the type MockGit
+func (_mock *MockGit) HoldsCommit(ctx context.Context, dir string, sha string) (bool, error) {
+	ret := _mock.Called(ctx, dir, sha)
+
+	if len(ret) == 0 {
+		panic("no return value specified for HoldsCommit")
+	}
+
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, string) (bool, error)); ok {
+		return returnFunc(ctx, dir, sha)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, string) bool); ok {
+		r0 = returnFunc(ctx, dir, sha)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string, string) error); ok {
+		r1 = returnFunc(ctx, dir, sha)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockGit_HoldsCommit_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'HoldsCommit'
+type MockGit_HoldsCommit_Call struct {
+	*mock.Call
+}
+
+// HoldsCommit is a helper method to define mock.On call
+//   - ctx context.Context
+//   - dir string
+//   - sha string
+func (_e *MockGit_Expecter) HoldsCommit(ctx any, dir any, sha any) *MockGit_HoldsCommit_Call {
+	return &MockGit_HoldsCommit_Call{Call: _e.mock.On("HoldsCommit", ctx, dir, sha)}
+}
+
+func (_c *MockGit_HoldsCommit_Call) Run(run func(ctx context.Context, dir string, sha string)) *MockGit_HoldsCommit_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockGit_HoldsCommit_Call) Return(b bool, err error) *MockGit_HoldsCommit_Call {
+	_c.Call.Return(b, err)
+	return _c
+}
+
+func (_c *MockGit_HoldsCommit_Call) RunAndReturn(run func(ctx context.Context, dir string, sha string) (bool, error)) *MockGit_HoldsCommit_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -1124,6 +1554,148 @@ func (_c *MockGit_Show_Call) Return(s string, b bool, err error) *MockGit_Show_C
 }
 
 func (_c *MockGit_Show_Call) RunAndReturn(run func(ctx context.Context, dir string, rev string, path string) (string, bool, error)) *MockGit_Show_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// StagedFiles provides a mock function for the type MockGit
+func (_mock *MockGit) StagedFiles(ctx context.Context, dir string) ([]string, error) {
+	ret := _mock.Called(ctx, dir)
+
+	if len(ret) == 0 {
+		panic("no return value specified for StagedFiles")
+	}
+
+	var r0 []string
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) ([]string, error)); ok {
+		return returnFunc(ctx, dir)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) []string); ok {
+		r0 = returnFunc(ctx, dir)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]string)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string) error); ok {
+		r1 = returnFunc(ctx, dir)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockGit_StagedFiles_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'StagedFiles'
+type MockGit_StagedFiles_Call struct {
+	*mock.Call
+}
+
+// StagedFiles is a helper method to define mock.On call
+//   - ctx context.Context
+//   - dir string
+func (_e *MockGit_Expecter) StagedFiles(ctx any, dir any) *MockGit_StagedFiles_Call {
+	return &MockGit_StagedFiles_Call{Call: _e.mock.On("StagedFiles", ctx, dir)}
+}
+
+func (_c *MockGit_StagedFiles_Call) Run(run func(ctx context.Context, dir string)) *MockGit_StagedFiles_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockGit_StagedFiles_Call) Return(strings []string, err error) *MockGit_StagedFiles_Call {
+	_c.Call.Return(strings, err)
+	return _c
+}
+
+func (_c *MockGit_StagedFiles_Call) RunAndReturn(run func(ctx context.Context, dir string) ([]string, error)) *MockGit_StagedFiles_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// UntrackedFiles provides a mock function for the type MockGit
+func (_mock *MockGit) UntrackedFiles(ctx context.Context, dir string, path string) ([]string, error) {
+	ret := _mock.Called(ctx, dir, path)
+
+	if len(ret) == 0 {
+		panic("no return value specified for UntrackedFiles")
+	}
+
+	var r0 []string
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, string) ([]string, error)); ok {
+		return returnFunc(ctx, dir, path)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, string) []string); ok {
+		r0 = returnFunc(ctx, dir, path)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]string)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string, string) error); ok {
+		r1 = returnFunc(ctx, dir, path)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockGit_UntrackedFiles_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'UntrackedFiles'
+type MockGit_UntrackedFiles_Call struct {
+	*mock.Call
+}
+
+// UntrackedFiles is a helper method to define mock.On call
+//   - ctx context.Context
+//   - dir string
+//   - path string
+func (_e *MockGit_Expecter) UntrackedFiles(ctx any, dir any, path any) *MockGit_UntrackedFiles_Call {
+	return &MockGit_UntrackedFiles_Call{Call: _e.mock.On("UntrackedFiles", ctx, dir, path)}
+}
+
+func (_c *MockGit_UntrackedFiles_Call) Run(run func(ctx context.Context, dir string, path string)) *MockGit_UntrackedFiles_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockGit_UntrackedFiles_Call) Return(strings []string, err error) *MockGit_UntrackedFiles_Call {
+	_c.Call.Return(strings, err)
+	return _c
+}
+
+func (_c *MockGit_UntrackedFiles_Call) RunAndReturn(run func(ctx context.Context, dir string, path string) ([]string, error)) *MockGit_UntrackedFiles_Call {
 	_c.Call.Return(run)
 	return _c
 }

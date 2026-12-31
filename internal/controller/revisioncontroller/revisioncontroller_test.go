@@ -23,7 +23,6 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/revisioncontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/engineadaptermock"
-	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/fsadaptermock"
 	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/gitadaptermock"
 	"github.com/alexandremahdhaoui/forge-factory/pkg/config"
 	"github.com/stretchr/testify/assert"
@@ -132,7 +131,7 @@ func TestGetReadsARevisionThroughTheStateEngine(t *testing.T) {
 			return json.Unmarshal(payload, out)
 		}).Once()
 
-	c := revisioncontroller.New(caller, fsadaptermock.NewMockFS(t), gitadaptermock.NewMockGit(t))
+	c := revisioncontroller.New(caller, fsWithoutALockRecord(t), gitadaptermock.NewMockGit(t))
 
 	rev, err := c.Get(t.Context(), parse(t, factory), "abc123")
 	require.NoError(t, err)
@@ -151,7 +150,7 @@ func TestGetRefusesAFactoryWithNoStateEngine(t *testing.T) {
 	f := parse(t, factory)
 	f.State = nil
 
-	c := revisioncontroller.New(engineadaptermock.NewMockCaller(t), fsadaptermock.NewMockFS(t), gitadaptermock.NewMockGit(t))
+	c := revisioncontroller.New(engineadaptermock.NewMockCaller(t), fsWithoutALockRecord(t), gitadaptermock.NewMockGit(t))
 
 	_, err := c.Get(t.Context(), f, "abc")
 	require.ErrorIs(t, err, revisioncontroller.ErrNoState)
@@ -175,7 +174,7 @@ func TestGetSendsAnEmptySpecRatherThanNull(t *testing.T) {
 	f := parse(t, factory)
 	f.State.Spec = nil
 
-	c := revisioncontroller.New(caller, fsadaptermock.NewMockFS(t), gitadaptermock.NewMockGit(t))
+	c := revisioncontroller.New(caller, fsWithoutALockRecord(t), gitadaptermock.NewMockGit(t))
 
 	rev, err := c.Get(t.Context(), f, "abc")
 	require.NoError(t, err)
@@ -190,7 +189,7 @@ func TestGetReportsARevisionTheEngineDoesNotHold(t *testing.T) {
 	caller := engineadaptermock.NewMockCaller(t)
 	answers(t, caller, map[string]any{"found": false})
 
-	c := revisioncontroller.New(caller, fsadaptermock.NewMockFS(t), gitadaptermock.NewMockGit(t))
+	c := revisioncontroller.New(caller, fsWithoutALockRecord(t), gitadaptermock.NewMockGit(t))
 
 	_, err := c.Get(t.Context(), parse(t, factory), "nope")
 	require.ErrorIs(t, err, revisioncontroller.ErrNotFound)
@@ -203,7 +202,7 @@ func TestGetFailsWhenTheEngineFails(t *testing.T) {
 	caller.EXPECT().Call(mock.Anything, mock.Anything, "get", mock.Anything, mock.Anything).
 		Return(assert.AnError).Once()
 
-	c := revisioncontroller.New(caller, fsadaptermock.NewMockFS(t), gitadaptermock.NewMockGit(t))
+	c := revisioncontroller.New(caller, fsWithoutALockRecord(t), gitadaptermock.NewMockGit(t))
 
 	_, err := c.Get(t.Context(), parse(t, factory), "abc")
 	require.ErrorIs(t, err, assert.AnError)
@@ -215,7 +214,7 @@ func TestGetReportsAPayloadThatIsNotARevision(t *testing.T) {
 	caller := engineadaptermock.NewMockCaller(t)
 	answers(t, caller, map[string]any{"found": true, "payload": "not json at all"})
 
-	c := revisioncontroller.New(caller, fsadaptermock.NewMockFS(t), gitadaptermock.NewMockGit(t))
+	c := revisioncontroller.New(caller, fsWithoutALockRecord(t), gitadaptermock.NewMockGit(t))
 
 	_, err := c.Get(t.Context(), parse(t, factory), "abc")
 	require.Error(t, err)
@@ -228,7 +227,7 @@ func TestGetTakesTheAskedForIDWhenThePayloadIsEmpty(t *testing.T) {
 	caller := engineadaptermock.NewMockCaller(t)
 	answers(t, caller, map[string]any{"found": true})
 
-	c := revisioncontroller.New(caller, fsadaptermock.NewMockFS(t), gitadaptermock.NewMockGit(t))
+	c := revisioncontroller.New(caller, fsWithoutALockRecord(t), gitadaptermock.NewMockGit(t))
 
 	rev, err := c.Get(t.Context(), parse(t, factory), "abc")
 	require.NoError(t, err)
@@ -242,7 +241,7 @@ func TestGetSortsTheDirtyList(t *testing.T) {
 	caller := engineadaptermock.NewMockCaller(t)
 	answers(t, caller, found(nil, []string{"golden-rust", "golden-go"}))
 
-	c := revisioncontroller.New(caller, fsadaptermock.NewMockFS(t), gitadaptermock.NewMockGit(t))
+	c := revisioncontroller.New(caller, fsWithoutALockRecord(t), gitadaptermock.NewMockGit(t))
 
 	rev, err := c.Get(t.Context(), parse(t, factory), "abc")
 	require.NoError(t, err)
@@ -255,13 +254,13 @@ func TestCheckoutPutsEveryNamedMemberOnItsSHA(t *testing.T) {
 	caller := engineadaptermock.NewMockCaller(t)
 	answers(t, caller, found(map[string]string{"golden-go": "aaa", "golden-rust": "bbb"}, nil))
 
-	git := gitadaptermock.NewMockGit(t)
+	git := gitWithoutTheWorkOfAPerson(t)
 	git.EXPECT().IsRepo(mock.Anything, "/w/golden-go").Return(true, nil).Once()
 	git.EXPECT().IsRepo(mock.Anything, "/w/golden-rust").Return(true, nil).Once()
 	git.EXPECT().Checkout(mock.Anything, "/w/golden-go", "aaa").Return(nil).Once()
 	git.EXPECT().Checkout(mock.Anything, "/w/golden-rust", "bbb").Return(nil).Once()
 
-	c := revisioncontroller.New(caller, fsadaptermock.NewMockFS(t), git)
+	c := revisioncontroller.New(caller, fsWithoutALockRecord(t), git)
 
 	result, err := c.Checkout(t.Context(), parse(t, factory), "/w", "abc123")
 	require.NoError(t, err)
@@ -275,11 +274,11 @@ func TestCheckoutLeavesAMemberTheRevisionDoesNotName(t *testing.T) {
 	caller := engineadaptermock.NewMockCaller(t)
 	answers(t, caller, found(map[string]string{"golden-go": "aaa"}, nil))
 
-	git := gitadaptermock.NewMockGit(t)
+	git := gitWithoutTheWorkOfAPerson(t)
 	git.EXPECT().IsRepo(mock.Anything, "/w/golden-go").Return(true, nil).Once()
 	git.EXPECT().Checkout(mock.Anything, "/w/golden-go", "aaa").Return(nil).Once()
 
-	c := revisioncontroller.New(caller, fsadaptermock.NewMockFS(t), git)
+	c := revisioncontroller.New(caller, fsWithoutALockRecord(t), git)
 
 	result, err := c.Checkout(t.Context(), parse(t, factory), "/w", "abc123")
 	require.NoError(t, err)
@@ -295,7 +294,7 @@ func TestCheckoutRefusesAMemberThatIsNotClonedYet(t *testing.T) {
 	git := gitadaptermock.NewMockGit(t)
 	git.EXPECT().IsRepo(mock.Anything, "/w/golden-go").Return(false, nil).Once()
 
-	c := revisioncontroller.New(caller, fsadaptermock.NewMockFS(t), git)
+	c := revisioncontroller.New(caller, fsWithoutALockRecord(t), git)
 
 	_, err := c.Checkout(t.Context(), parse(t, factory), "/w", "abc123")
 	require.ErrorIs(t, err, revisioncontroller.ErrMissing)
@@ -307,11 +306,11 @@ func TestCheckoutStopsWhenGitRefuses(t *testing.T) {
 	caller := engineadaptermock.NewMockCaller(t)
 	answers(t, caller, found(map[string]string{"golden-go": "aaa"}, nil))
 
-	git := gitadaptermock.NewMockGit(t)
+	git := gitWithoutTheWorkOfAPerson(t)
 	git.EXPECT().IsRepo(mock.Anything, mock.Anything).Return(true, nil).Once()
 	git.EXPECT().Checkout(mock.Anything, mock.Anything, mock.Anything).Return(assert.AnError).Once()
 
-	c := revisioncontroller.New(caller, fsadaptermock.NewMockFS(t), git)
+	c := revisioncontroller.New(caller, fsWithoutALockRecord(t), git)
 
 	_, err := c.Checkout(t.Context(), parse(t, factory), "/w", "abc123")
 	require.ErrorIs(t, err, assert.AnError)
@@ -326,7 +325,7 @@ func TestCheckoutStopsWhenTheRepoCheckFails(t *testing.T) {
 	git := gitadaptermock.NewMockGit(t)
 	git.EXPECT().IsRepo(mock.Anything, mock.Anything).Return(false, assert.AnError).Once()
 
-	c := revisioncontroller.New(caller, fsadaptermock.NewMockFS(t), git)
+	c := revisioncontroller.New(caller, fsWithoutALockRecord(t), git)
 
 	_, err := c.Checkout(t.Context(), parse(t, factory), "/w", "abc123")
 	require.ErrorIs(t, err, assert.AnError)
@@ -383,13 +382,13 @@ func TestRestoreLocksWritesTheRevisionsDependencyLocks(t *testing.T) {
 			return json.Unmarshal(payload, out)
 		}).Times(2)
 
-	fs := fsadaptermock.NewMockFS(t)
+	fs := fsWithoutALockRecord(t)
 	fs.EXPECT().MkdirAll("/w/golden-go").Return(nil).Once()
 	fs.EXPECT().MkdirAll("/w/golden-rust").Return(nil).Once()
 	fs.EXPECT().WriteFile("/w/golden-go/go.sum", []byte("sum lines\n")).Return(nil).Once()
 	fs.EXPECT().WriteFile("/w/golden-rust/Cargo.lock", []byte("[[package]]\n")).Return(nil).Once()
 
-	c := revisioncontroller.New(caller, fs, gitadaptermock.NewMockGit(t))
+	c := revisioncontroller.New(caller, fs, gitThatHoldsNoFile(t))
 
 	locks, err := c.RestoreLocks(t.Context(), parse(t, factory), "/w", "abc123")
 	require.NoError(t, err)
@@ -412,7 +411,7 @@ func TestRestoreLocksRefusesAFactoryWithNoStateEngine(t *testing.T) {
 	f := parse(t, factory)
 	f.State = nil
 
-	c := revisioncontroller.New(engineadaptermock.NewMockCaller(t), fsadaptermock.NewMockFS(t), gitadaptermock.NewMockGit(t))
+	c := revisioncontroller.New(engineadaptermock.NewMockCaller(t), fsWithoutALockRecord(t), gitadaptermock.NewMockGit(t))
 
 	_, err := c.RestoreLocks(t.Context(), f, "/w", "abc")
 	require.ErrorIs(t, err, revisioncontroller.ErrNoState)
@@ -437,7 +436,7 @@ func TestRestoreLocksDoesNotDuplicateADeclaredLockKind(t *testing.T) {
 			return json.Unmarshal([]byte(`{"keys":[]}`), out)
 		}).Once()
 
-	c := revisioncontroller.New(caller, fsadaptermock.NewMockFS(t), gitadaptermock.NewMockGit(t))
+	c := revisioncontroller.New(caller, fsWithoutALockRecord(t), gitadaptermock.NewMockGit(t))
 
 	locks, err := c.RestoreLocks(t.Context(), parse(t, withKinds), "/w", "abc123")
 	require.NoError(t, err)
@@ -471,7 +470,7 @@ func TestRestoreLocksRefusesALockThatDoesNotHashToItsRecord(t *testing.T) {
 			return json.Unmarshal(payload, out)
 		}).Once()
 
-	c := revisioncontroller.New(caller, fsadaptermock.NewMockFS(t), gitadaptermock.NewMockGit(t))
+	c := revisioncontroller.New(caller, fsWithoutALockRecord(t), gitadaptermock.NewMockGit(t))
 
 	_, err = c.RestoreLocks(t.Context(), parse(t, factory), "/w", "abc123")
 	require.Error(t, err)
@@ -493,7 +492,7 @@ func TestRestoreLocksRefusesALockPathThatEscapesTheWorkspace(t *testing.T) {
 				return json.Unmarshal(payload, out)
 			}).Once()
 
-		c := revisioncontroller.New(caller, fsadaptermock.NewMockFS(t), gitadaptermock.NewMockGit(t))
+		c := revisioncontroller.New(caller, fsWithoutALockRecord(t), gitadaptermock.NewMockGit(t))
 
 		_, err := c.RestoreLocks(t.Context(), parse(t, factory), "/w", "abc123")
 		require.Error(t, err, path)
@@ -508,7 +507,7 @@ func TestRestoreLocksStopsWhenTheLockListFails(t *testing.T) {
 	caller.EXPECT().Call(mock.Anything, mock.Anything, "list", mock.Anything, mock.Anything).
 		Return(assert.AnError).Once()
 
-	c := revisioncontroller.New(caller, fsadaptermock.NewMockFS(t), gitadaptermock.NewMockGit(t))
+	c := revisioncontroller.New(caller, fsWithoutALockRecord(t), gitadaptermock.NewMockGit(t))
 
 	_, err := c.RestoreLocks(t.Context(), parse(t, factory), "/w", "abc123")
 	require.ErrorIs(t, err, assert.AnError)
@@ -521,7 +520,7 @@ func TestRestoreLocksStopsWhenAListedLockIsNotHeld(t *testing.T) {
 	lists(t, caller, "golden-go/go.sum")
 	answers(t, caller, map[string]any{"found": false})
 
-	c := revisioncontroller.New(caller, fsadaptermock.NewMockFS(t), gitadaptermock.NewMockGit(t))
+	c := revisioncontroller.New(caller, fsWithoutALockRecord(t), gitadaptermock.NewMockGit(t))
 
 	_, err := c.RestoreLocks(t.Context(), parse(t, factory), "/w", "abc123")
 	require.Error(t, err)
@@ -535,7 +534,7 @@ func TestRestoreLocksStopsWhenALockRecordIsNotALockRecord(t *testing.T) {
 	lists(t, caller, "golden-go/go.sum")
 	answers(t, caller, map[string]any{"found": true, "payload": "not json"})
 
-	c := revisioncontroller.New(caller, fsadaptermock.NewMockFS(t), gitadaptermock.NewMockGit(t))
+	c := revisioncontroller.New(caller, fsWithoutALockRecord(t), gitadaptermock.NewMockGit(t))
 
 	_, err := c.RestoreLocks(t.Context(), parse(t, factory), "/w", "abc123")
 	require.Error(t, err)
@@ -550,7 +549,7 @@ func TestRestoreLocksStopsWhenALockGetFails(t *testing.T) {
 	caller.EXPECT().Call(mock.Anything, mock.Anything, "get", mock.Anything, mock.Anything).
 		Return(assert.AnError).Once()
 
-	c := revisioncontroller.New(caller, fsadaptermock.NewMockFS(t), gitadaptermock.NewMockGit(t))
+	c := revisioncontroller.New(caller, fsWithoutALockRecord(t), gitadaptermock.NewMockGit(t))
 
 	_, err := c.RestoreLocks(t.Context(), parse(t, factory), "/w", "abc123")
 	require.ErrorIs(t, err, assert.AnError)
@@ -576,10 +575,10 @@ func TestRestoreLocksStopsWhenALockCannotBeWritten(t *testing.T) {
 		lists(t, caller, "golden-go/go.sum")
 		answersLock(caller)
 
-		fs := fsadaptermock.NewMockFS(t)
+		fs := fsWithoutALockRecord(t)
 		fs.EXPECT().MkdirAll("/w/golden-go").Return(assert.AnError).Once()
 
-		c := revisioncontroller.New(caller, fs, gitadaptermock.NewMockGit(t))
+		c := revisioncontroller.New(caller, fs, gitThatHoldsNoFile(t))
 
 		_, err := c.RestoreLocks(t.Context(), parse(t, factory), "/w", "abc123")
 		require.ErrorIs(t, err, assert.AnError)
@@ -592,11 +591,11 @@ func TestRestoreLocksStopsWhenALockCannotBeWritten(t *testing.T) {
 		lists(t, caller, "golden-go/go.sum")
 		answersLock(caller)
 
-		fs := fsadaptermock.NewMockFS(t)
+		fs := fsWithoutALockRecord(t)
 		fs.EXPECT().MkdirAll("/w/golden-go").Return(nil).Once()
 		fs.EXPECT().WriteFile("/w/golden-go/go.sum", []byte("sum\n")).Return(assert.AnError).Once()
 
-		c := revisioncontroller.New(caller, fs, gitadaptermock.NewMockGit(t))
+		c := revisioncontroller.New(caller, fs, gitThatHoldsNoFile(t))
 
 		_, err := c.RestoreLocks(t.Context(), parse(t, factory), "/w", "abc123")
 		require.ErrorIs(t, err, assert.AnError)
@@ -609,7 +608,7 @@ func TestCheckoutStopsWhenTheRevisionCannotBeRead(t *testing.T) {
 	caller := engineadaptermock.NewMockCaller(t)
 	answers(t, caller, map[string]any{"found": false})
 
-	c := revisioncontroller.New(caller, fsadaptermock.NewMockFS(t), gitadaptermock.NewMockGit(t))
+	c := revisioncontroller.New(caller, fsWithoutALockRecord(t), gitadaptermock.NewMockGit(t))
 
 	_, err := c.Checkout(t.Context(), parse(t, factory), "/w", "abc123")
 	require.ErrorIs(t, err, revisioncontroller.ErrNotFound)

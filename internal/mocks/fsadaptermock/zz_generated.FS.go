@@ -164,6 +164,66 @@ func (_c *MockFS_IsDir_Call) RunAndReturn(run func(path string) (bool, error)) *
 	return _c
 }
 
+// IsLink provides a mock function for the type MockFS
+func (_mock *MockFS) IsLink(path string) (bool, error) {
+	ret := _mock.Called(path)
+
+	if len(ret) == 0 {
+		panic("no return value specified for IsLink")
+	}
+
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(string) (bool, error)); ok {
+		return returnFunc(path)
+	}
+	if returnFunc, ok := ret.Get(0).(func(string) bool); ok {
+		r0 = returnFunc(path)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(string) error); ok {
+		r1 = returnFunc(path)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockFS_IsLink_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'IsLink'
+type MockFS_IsLink_Call struct {
+	*mock.Call
+}
+
+// IsLink is a helper method to define mock.On call
+//   - path string
+func (_e *MockFS_Expecter) IsLink(path any) *MockFS_IsLink_Call {
+	return &MockFS_IsLink_Call{Call: _e.mock.On("IsLink", path)}
+}
+
+func (_c *MockFS_IsLink_Call) Run(run func(path string)) *MockFS_IsLink_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockFS_IsLink_Call) Return(b bool, err error) *MockFS_IsLink_Call {
+	_c.Call.Return(b, err)
+	return _c
+}
+
+func (_c *MockFS_IsLink_Call) RunAndReturn(run func(path string) (bool, error)) *MockFS_IsLink_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // List provides a mock function for the type MockFS
 func (_mock *MockFS) List(dir string) ([]string, error) {
 	ret := _mock.Called(dir)
