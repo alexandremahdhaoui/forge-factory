@@ -169,18 +169,9 @@ func (c *Controller) refuseUnrecorded(root string, paths []string) error {
 		return nil
 	}
 
-	var names []string
-
-	command := ""
-
-	for _, path := range slices.Compact(slices.Sorted(slices.Values(paths))) {
-		backup, err := c.freeBackup(path)
-		if err != nil {
-			return err
-		}
-
-		names = append(names, relative(root, path))
-		command += fmt.Sprintf("mv %s %s && ", relative(root, path), relative(root, backup))
+	names, command, err := MoveToBackups(c.fs, root, paths)
+	if err != nil {
+		return err
 	}
 
 	return fmt.Errorf(
@@ -189,7 +180,23 @@ func (c *Controller) refuseUnrecorded(root string, paths []string) error {
 			"Two ways forward.\n"+
 			"  Keep a change of a person. Move it into the factory repo, under workspace/, then take the render.\n"+
 			"  Take the render, and keep each file on disk as a backup. In the directory %s run: %sforge-factory sync",
-		ErrNoRecordedDigest, strings.Join(names, ", "), GeneratedManifestPath, root, command)
+		ErrNoRecordedDigest, names, GeneratedManifestPath, root, command)
+}
+
+func MoveToBackups(fs fsadapter.FS, root string, paths []string) (names, command string, err error) {
+	var relatives []string
+
+	for _, path := range slices.Compact(slices.Sorted(slices.Values(paths))) {
+		backup, err := freeBackup(fs, path)
+		if err != nil {
+			return "", "", err
+		}
+
+		relatives = append(relatives, relative(root, path))
+		command += fmt.Sprintf("mv %s %s && ", relative(root, path), relative(root, backup))
+	}
+
+	return strings.Join(relatives, ", "), command, nil
 }
 
 func (c *Controller) hasBackup(path string, content []byte) (bool, error) {

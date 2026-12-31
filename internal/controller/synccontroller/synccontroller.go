@@ -1030,7 +1030,7 @@ func (c *Controller) Take(root, file string) (TakeReport, error) {
 		return TakeReport{}, fmt.Errorf("reading %s before taking it: %w", rel, err)
 	}
 
-	backup, err := c.freeBackup(path)
+	backup, err := freeBackup(c.fs, path)
 	if err != nil {
 		return TakeReport{}, err
 	}
@@ -1053,11 +1053,11 @@ func (c *Controller) Take(root, file string) (TakeReport, error) {
 	return TakeReport{Path: rel, Backup: relative(root, backup)}, nil
 }
 
-func (c *Controller) freeBackup(path string) (string, error) {
+func freeBackup(fs fsadapter.FS, path string) (string, error) {
 	for n := 1; ; n++ {
 		candidate := backupName(path, n)
 
-		taken, err := c.fs.Exists(candidate)
+		taken, err := fs.Exists(candidate)
 		if err != nil {
 			return "", fmt.Errorf("looking for a free backup name beside %s: %w", path, err)
 		}

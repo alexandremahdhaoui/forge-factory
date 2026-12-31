@@ -15,11 +15,13 @@
 package revisioncontroller_test
 
 import (
+	"context"
 	"encoding/json"
 	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/execadapter"
@@ -601,4 +603,68 @@ func TestCheckoutMovesAMemberWhoseRevisionHoldsAFileInPlaceOfADirectoryOfGit(t *
 	_, err := checkoutOf(t, root, revision)
 	require.NoError(t, err)
 	require.Equal(t, "the content of the revision\n", contentOf(t, rust, "tools"))
+}
+
+type gitThatBreaksAt struct {
+	execadapter.Runner
+	question string
+}
+
+func (g gitThatBreaksAt) Run(ctx context.Context, dir, name string, args ...string) (execadapter.Result, error) {
+	if strings.Contains(strings.Join(args, " "), g.question) {
+		return execadapter.Result{ExitCode: 1, Stderr: "git broke"}, nil
+	}
+
+	return g.Runner.Run(ctx, dir, name, args...)
+}
+
+func TestCheckoutMovesNoMemberWhenGitCannotAnswerAQuestion(t *testing.T) {
+	t.Parallel()
+
+	for _, question := range []string{
+		"rev-parse --git-dir", "status --porcelain -z", "diff --cached", "--diff-filter=A", "for-each-ref", "ls-files --others",
+		"log --all --max-count=1 --format=%H -- ", "hash-object", "--find-object=", "show HEAD:workspace/forge-ci.yaml",
+	} {
+		t.Run(question, func(t *testing.T) {
+			t.Parallel()
+
+			root := t.TempDir()
+			revision := map[string]string{
+				"golden-go":   memberWithTwoCommits(t, root, "golden-go", "go.mod", "workspace/forge-ci.yaml"),
+				"golden-rust": memberWithTwoCommits(t, root, "golden-rust", "Cargo.toml"),
+			}
+			rust := filepath.Join(root, "golden-rust")
+			revision["golden-rust"] = commitThatHolds(t, rust, "tools", "the content of the revision\n")
+			write(t, "/tools\n", rust, ".git", "info", "exclude")
+			write(t, "an ignored file\n", rust, "tools", "notes")
+			write(t, "first\n", root, "forge-ci.yaml")
+
+			caller := engineadaptermock.NewMockCaller(t)
+			answers(t, caller, found(revision, nil))
+
+			_, err := revisioncontroller.New(caller, fsadapter.New(), gitadapter.New(gitThatBreaksAt{execadapter.New(), question})).
+				Checkout(t.Context(), parse(t, factory), root, "abc123")
+			require.Error(t, err)
+			require.NotErrorIs(t, err, revisioncontroller.ErrWorkOfAPerson, "a question without an answer is no answer")
+			requireThatNoMemberMoved(t, root)
+			require.Equal(t, "first\n", contentOf(t, root, "forge-ci.yaml"))
+		})
+	}
+}
+
+func TestCheckoutMovesNoMemberWhenARecordCannotBeRead(t *testing.T) {
+	t.Parallel()
+
+	for _, record := range []string{"factory-generated.json", "dependency-locks.json"} {
+		t.Run(record, func(t *testing.T) {
+			t.Parallel()
+
+			root, revision := twoMembers(t)
+			write(t, "{", root, ".forge", record)
+
+			_, err := checkoutOf(t, root, revision)
+			require.ErrorContains(t, err, filepath.Join(root, ".forge", record))
+			requireThatNoMemberMoved(t, root)
+		})
+	}
 }

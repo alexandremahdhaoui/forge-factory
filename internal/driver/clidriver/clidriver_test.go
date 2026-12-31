@@ -1251,3 +1251,59 @@ func TestARelativeRootIsMadeAbsolute(t *testing.T) {
 
 	require.True(t, filepath.IsAbs(seen), "the controller was handed %q", seen)
 }
+
+func TestCheckoutSyncsWithTheDeclarationOfTheRevision(t *testing.T) {
+	t.Parallel()
+
+	const register = "register:\n  url: git@example.com:golden-register.git\n"
+
+	const pinned = "  revision: v0.1.0\n"
+
+	for name, one := range map[string]struct{ before, ofTheRevision, registerRevision string }{
+		"a register at its newest commit stays there": {before: register, ofTheRevision: register + pinned},
+		"a register at a fixed revision follows the declaration": {
+			before: register + "  revision: v0.2.0\n", ofTheRevision: register + pinned, registerRevision: "v0.1.0",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newHarness(t)
+			h.fs.EXPECT().ReadFile("forge-factory.yaml").Return([]byte(factory+one.before), nil).Once()
+			h.fs.EXPECT().ReadFile("forge-factory.yaml").
+				Return([]byte(strings.Replace(factory, "v1.6.0", "v1.5.0", 1)+one.ofTheRevision), nil).Once()
+			h.revise.EXPECT().Checkout(mock.Anything, mock.Anything, mock.Anything, "abc123").
+				Return(revisioncontroller.Result{Revision: "abc123", Copies: []string{"forge-factory.yaml"}}, nil).Once()
+			h.sync.EXPECT().Sync(mock.Anything, mock.MatchedBy(func(f config.Factory) bool {
+				return f.DependenciesFor("go")["sigs.k8s.io/yaml"].Version == "v1.5.0" && f.Register.Revision == one.registerRevision
+			}), mock.Anything, mock.Anything).Return(synccontroller.Report{Root: "/w"}, nil).Once()
+			h.revise.EXPECT().RestoreLocks(mock.Anything, mock.Anything, mock.Anything, "abc123").Return(nil, nil).Once()
+
+			require.NoError(t, h.driver.Run(t.Context(), []string{"checkout", "abc123"}))
+		})
+	}
+}
+
+func TestCheckoutStopsBeforeTheSyncWhenTheDeclarationOfTheRevisionCannotBeRead(t *testing.T) {
+	t.Parallel()
+
+	for name, second := range map[string]struct {
+		raw string
+		err error
+	}{
+		"the file is gone":       {err: assert.AnError},
+		"the file is no factory": {raw: "nothing: true\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newHarness(t)
+			h.fs.EXPECT().ReadFile("forge-factory.yaml").Return([]byte(factory), nil).Once()
+			h.fs.EXPECT().ReadFile("forge-factory.yaml").Return([]byte(second.raw), second.err).Once()
+			h.revise.EXPECT().Checkout(mock.Anything, mock.Anything, mock.Anything, "abc123").
+				Return(revisioncontroller.Result{Revision: "abc123", Copies: []string{"forge-factory.yaml"}}, nil).Once()
+
+			require.Error(t, h.driver.Run(t.Context(), []string{"checkout", "abc123"}))
+		})
+	}
+}

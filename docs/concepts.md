@@ -77,6 +77,12 @@ A committed version file is a version written twice. Bumping a dependency then n
 
 See also: No lone clones
 
+### A change of a person is never lost
+
+sync and bootstrap refuse to replace a file when they cannot prove that another copy of its content exists.
+
+sync records the digest of each file that it writes in .forge/factory-generated.json. When a file has no digest there, sync replaces the file only when git or a backup beside the file holds the same content. bootstrap replaces a file at the root only when a commit of the factory repository holds the same content. A shallow clone misses older contents, so bootstrap can refuse there although nobody changed the file. A refusal writes no render. It names each file and prints one command that moves the files to backups and starts the work again.
+
 ### No lone clones
 
 A repo is built through the toolchain, never on its own.
@@ -103,6 +109,6 @@ forge ignores keys it does not know, so the block costs that repo nothing and no
 
 ### The state engine
 
-A revision is a tuple of repo commits that a pipeline proved. checkout puts every member on the SHAs that revision names.
+A revision names the commit of every member, the lock files and the files at the root that a pipeline proved. checkout puts the whole workspace back into that state.
 
-forge-factory speaks the transport in forge-revision-spec and imports forge-ci nowhere. Either tool works alone, and swapping the state engine moves both.
+checkout reads every member and the root first and moves no member when it finds the work of a person. It names each file that git does not hold, each file that somebody staged, each ignored file that the revision would replace, each file at the root whose source the revision does not hold, each commit that no branch holds, and each commit of the revision that git does not find. A checkout that stopped completes when the same command starts again. A lock file of unknown origin stays unknown after checkout, because the state keeps both digests of its record. forge-factory speaks the transport in forge-revision-spec and imports forge-ci nowhere. Either tool works alone, and swapping the state engine moves both.

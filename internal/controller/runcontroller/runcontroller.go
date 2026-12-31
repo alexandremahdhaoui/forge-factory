@@ -15,6 +15,7 @@
 package runcontroller
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -46,6 +47,7 @@ var (
 	ErrNotAMember   = errors.New("not a member of the factory")
 	ErrUnpublished  = errors.New("not published in the register's internal track")
 	ErrMissingInput = errors.New("missing runnable input")
+	ErrOnlyCopy     = errors.New("the only copy of a file would get lost")
 )
 
 type Runner interface {
@@ -1201,6 +1203,10 @@ func (c *Controller) Bootstrap(ctx context.Context, req BootstrapRequest) (confi
 		placed[extra] = []byte(content)
 	}
 
+	if err := c.refuseOnlyCopies(ctx, clone, root, req, placed, record); err != nil {
+		return config.Factory{}, "", err
+	}
+
 	digests := synccontroller.Record{}
 	paths := make([]string, 0, len(placed))
 
@@ -1226,6 +1232,60 @@ func (c *Controller) Bootstrap(ctx context.Context, req BootstrapRequest) (confi
 	}
 
 	return factory.Factory, root, nil
+}
+
+func (c *Controller) refuseOnlyCopies(
+	ctx context.Context, clone, root string, req BootstrapRequest, placed map[string][]byte, record synccontroller.Record,
+) error {
+	var onlyCopies []string
+
+	for _, name := range sortedKeys(placed) {
+		path := filepath.Join(root, name)
+
+		exists, err := c.fs.Exists(path)
+		if err != nil {
+			return fmt.Errorf("inspecting %s before replacing it: %w", path, err)
+		}
+
+		if !exists || record[name].SHA256 != "" {
+			continue
+		}
+
+		onDisk, err := c.fs.ReadFile(path)
+		if err != nil {
+			return fmt.Errorf("reading %s before replacing it: %w", path, err)
+		}
+
+		if bytes.Equal(onDisk, placed[name]) {
+			continue
+		}
+
+		held, err := c.git.AnyCommitHolds(ctx, clone, "workspace/"+name, path)
+		if err != nil {
+			return err
+		}
+
+		if !held {
+			onlyCopies = append(onlyCopies, path)
+		}
+	}
+
+	if len(onlyCopies) == 0 {
+		return nil
+	}
+
+	names, command, err := synccontroller.MoveToBackups(c.fs, root, onlyCopies)
+	if err != nil {
+		return err
+	}
+
+	return fmt.Errorf(
+		"%w: %s\n"+
+			"No commit of %s holds the content of a file above, so the change of a person could get lost. A shallow clone misses older contents. bootstrap wrote nothing.\n"+
+			"Two ways forward.\n"+
+			"  Keep a change of a person. Commit it in the factory repo, under workspace/.\n"+
+			"  Take the files of the factory repo, and keep each file above as a backup. In the directory %s run: %sforge-factory bootstrap %s %s",
+		ErrOnlyCopy, names, req.Factory, root, command, req.Factory, root)
 }
 
 func sortedKeys[V any](m map[string]V) []string {
