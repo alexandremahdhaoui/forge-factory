@@ -24,6 +24,7 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/distadapter"
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/engineadapter"
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/execadapter"
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/fsadapter"
@@ -42,6 +43,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/statuscontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/synccontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/toolingcontroller"
+	"github.com/alexandremahdhaoui/forge-factory/internal/controller/workspacecontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/driver/clidriver"
 	"github.com/alexandremahdhaoui/forge-factory/internal/util/address"
 	"github.com/alexandremahdhaoui/forge/pkg/engineregistry"
@@ -78,24 +80,23 @@ func run(ctx context.Context, args []string) error {
 	clone := clonecontroller.New(fs, git)
 	copies := copiescontroller.New(fs)
 
-	driver := clidriver.New(
-		address.Printer{To: os.Stdout},
-		fs,
-		clone,
-		addcontroller.New(clone, copies),
-		copies,
-		sync,
-		revisioncontroller.New(caller, fs, git),
-		statuscontroller.New(fs, git),
-		runcontroller.New(fs, git, execadapter.New(), sync, lockadapter.New(), address.Printer{To: os.Stderr}),
-		toolingcontroller.New(fs, execadapter.New(), lockadapter.New(), engineregistry.PublicKeys),
-		runtimecontroller.New(caller, fs, lockadapter.New()),
-		scancontroller.New(fs, vulnadapter.New(execadapter.New(), time.Sleep, log.Printf), resolver, time.Now,
+	workspace := workspacecontroller.New(workspacecontroller.Parts{
+		Files:    fs,
+		Clone:    clone,
+		Add:      addcontroller.New(clone, copies),
+		Copies:   copies,
+		Sync:     sync,
+		Revise:   revisioncontroller.New(caller, fs, git),
+		State:    statuscontroller.New(fs, git),
+		Run:      runcontroller.New(fs, git, execadapter.New(), sync, lockadapter.New(), address.Printer{To: os.Stderr}),
+		Tooling:  toolingcontroller.New(fs, execadapter.New(), lockadapter.New(), engineregistry.PublicKeys),
+		Runtimes: runtimecontroller.New(caller, fs, lockadapter.New()),
+		Scan: scancontroller.New(fs, vulnadapter.New(execadapter.New(), time.Sleep, log.Printf), resolver, time.Now,
 			runtime.GOOS+"/"+runtime.GOARCH),
-		os.Exit,
-	)
+		Distribution: func(from string) toolingcontroller.Fetcher { return distadapter.New(from) },
+	})
 
-	return driver.Run(ctx, args)
+	return clidriver.New(address.Printer{To: os.Stdout}, workspace, os.Exit).Run(ctx, args)
 }
 
 func ensureWorkspaceBin(wd string) {

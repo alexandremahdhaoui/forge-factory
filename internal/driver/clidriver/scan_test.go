@@ -19,6 +19,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/vulnadapter"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/scancontroller"
+	"github.com/alexandremahdhaoui/forge-factory/internal/controller/workspacecontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/driver/clidriver"
 	"github.com/alexandremahdhaoui/forge-factory/pkg/config"
 	"github.com/stretchr/testify/assert"
@@ -49,7 +50,7 @@ func TestScanFailsAndNamesEachProblemWithTheVersionThatRepairsIt(t *testing.T) {
 		problem("GO-2", "", ""),
 	}}, nil)
 
-	require.ErrorIs(t, h.driver.Run(t.Context(), []string{"security-scan"}), clidriver.ErrProblems)
+	require.ErrorIs(t, h.driver.Run(t.Context(), []string{"security-scan"}), workspacecontroller.ErrProblems)
 	assert.Equal(t, `scanned 2 programs, 2 known problems and 0 programs that nobody can check have no valid exception
   problem GO-1 in lfs v3.8.1 for linux/amd64 and linux/arm64: server crash
     the program contains golang.org/x/net v0.57.0, v0.60.0 repairs it
@@ -101,7 +102,7 @@ func TestScanFailsForAProgramThatNobodyCanCheckAndPrintsNoControlCharacter(t *te
 		},
 	}}, nil)
 
-	require.ErrorIs(t, h.driver.Run(t.Context(), []string{"security-scan"}), clidriver.ErrProblems)
+	require.ErrorIs(t, h.driver.Run(t.Context(), []string{"security-scan"}), workspacecontroller.ErrProblems)
 	assert.Equal(t, `scanned 2 programs, 0 known problems and 2 programs that nobody can check have no valid exception
   nobody can check odd with the version "\x1b[31modd 1\r" for linux/amd64
     govulncheck needs the build information of Go, and the file has none that somebody can read

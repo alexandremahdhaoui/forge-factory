@@ -12,45 +12,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package clidriver
+package workspacecontroller
 
 import (
-	"context"
-	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/scancontroller"
-	"github.com/alexandremahdhaoui/forge-factory/pkg/config"
 )
-
-var (
-	ErrProblems = errors.New("the security scan refuses at least one program, and the lines above name each reason. " +
-		"Use the version that repairs a problem. " +
-		"docs/concepts.md of forge-factory describes the written exceptions in forge-factory.yaml")
-	errScanOffline = fmt.Errorf("security-scan asks the public list of security problems, so it cannot run with --offline: %w", ErrUsage)
-)
-
-func (d *Driver) runScan(ctx context.Context, f config.Factory, root string) error {
-	if d.offline {
-		return errScanOffline
-	}
-
-	report, err := d.scan.Scan(ctx, f, root)
-	if err != nil {
-		return fmt.Errorf("scanning the built programs: %w", err)
-	}
-
-	if err := d.write(renderScan(report)); err != nil {
-		return err
-	}
-
-	if !report.Passes() {
-		return ErrProblems
-	}
-
-	return nil
-}
 
 func renderScan(report scancontroller.Report) string {
 	var b strings.Builder

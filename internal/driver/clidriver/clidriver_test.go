@@ -18,11 +18,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/distadapter"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/clonecontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/copiescontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/revisioncontroller"
@@ -32,6 +34,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/statuscontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/synccontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/controller/toolingcontroller"
+	"github.com/alexandremahdhaoui/forge-factory/internal/controller/workspacecontroller"
 	"github.com/alexandremahdhaoui/forge-factory/internal/driver/clidriver"
 	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/addcontrollermock"
 	"github.com/alexandremahdhaoui/forge-factory/internal/mocks/clonecontrollermock"
@@ -100,14 +103,23 @@ func newHarness(t *testing.T) *harness {
 		scan:     scancontrollermock.NewMockScanner(t),
 	}
 
-	h.driver = clidriver.New(h.out, h.fs, h.clone, h.add, h.copies, h.sync, h.revise, h.state, h.runner, h.tooling, h.runtimes, h.scan,
-		func(code int) {
-			if h.exitCode != nil {
-				*h.exitCode = code
-			}
-		})
+	h.driver = h.driverThatWritesTo(h.out)
 
 	return h
+}
+
+func (h *harness) driverThatWritesTo(out io.Writer) *clidriver.Driver {
+	workspace := workspacecontroller.New(workspacecontroller.Parts{
+		Files: h.fs, Clone: h.clone, Add: h.add, Copies: h.copies, Sync: h.sync, Revise: h.revise, State: h.state,
+		Run: h.runner, Tooling: h.tooling, Runtimes: h.runtimes, Scan: h.scan,
+		Distribution: func(from string) toolingcontroller.Fetcher { return distadapter.New(from) },
+	})
+
+	return clidriver.New(out, workspace, func(code int) {
+		if h.exitCode != nil {
+			*h.exitCode = code
+		}
+	})
 }
 
 func (h *harness) reads(raw string) {
@@ -332,7 +344,7 @@ func TestASyncThatStillCannotLockAfterTheRuntimesFails(t *testing.T) {
 	h.sync.EXPECT().Lock(mock.Anything, mock.Anything, "/w", "").Return(unlocked, nil).Once()
 
 	err := h.driver.Run(t.Context(), []string{"sync", "--root", "/w"})
-	require.ErrorIs(t, err, clidriver.ErrUnlocked)
+	require.ErrorIs(t, err, workspacecontroller.ErrUnlocked)
 }
 
 func TestAFailedRuntimeProvisionStopsTheSync(t *testing.T) {
@@ -396,7 +408,7 @@ func TestStatusFailsWhenTheWorkspaceDisagrees(t *testing.T) {
 		}, nil).Once()
 
 	err := h.driver.Run(t.Context(), []string{"status"})
-	require.ErrorIs(t, err, clidriver.ErrDrift)
+	require.ErrorIs(t, err, workspacecontroller.ErrDrift)
 
 	got := h.out.String()
 	assert.Contains(t, got, "a is missing")
@@ -640,15 +652,10 @@ func (brokenWriter) Write([]byte) (int, error) { return 0, assert.AnError }
 func TestAReportThatCannotBePrintedIsAnError(t *testing.T) {
 	t.Parallel()
 
-	fs := fsadaptermock.NewMockFS(t)
-	fs.EXPECT().ReadFile("forge-factory.yaml").Return([]byte(factory), nil).Once()
+	h := newHarness(t)
+	h.reads(factory)
 
-	driver := clidriver.New(brokenWriter{}, fs,
-		clonecontrollermock.NewMockCloner(t), addcontrollermock.NewMockAdder(t),
-		copiescontrollermock.NewMockKeeper(t), synccontrollermock.NewMockSyncer(t), revisioncontrollermock.NewMockReviser(t),
-		statuscontrollermock.NewMockStater(t), nil, nil, nil, nil, func(int) {})
-
-	err := driver.Run(t.Context(), []string{"validate"})
+	err := h.driverThatWritesTo(brokenWriter{}).Run(t.Context(), []string{"validate"})
 	require.ErrorIs(t, err, assert.AnError)
 	assert.Contains(t, err.Error(), "writing report")
 }
@@ -677,7 +684,7 @@ func TestALockThatCouldNotResolveFails(t *testing.T) {
 		}, nil).Once()
 
 	err := h.driver.Run(t.Context(), []string{"lock"})
-	require.ErrorIs(t, err, clidriver.ErrUnlocked)
+	require.ErrorIs(t, err, workspacecontroller.ErrUnlocked)
 	assert.Contains(t, h.out.String(), "which a build will need")
 	assert.Contains(t, err.Error(), "unknown revision v1.7.0")
 }
@@ -697,20 +704,12 @@ func TestLockPrintsWhatItRan(t *testing.T) {
 func TestALockReportThatCannotBePrintedIsAnError(t *testing.T) {
 	t.Parallel()
 
-	fs := fsadaptermock.NewMockFS(t)
-	fs.EXPECT().ReadFile("forge-factory.yaml").Return([]byte(factory), nil).Once()
-
-	sync := synccontrollermock.NewMockSyncer(t)
-	sync.EXPECT().Lock(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+	h := newHarness(t)
+	h.reads(factory)
+	h.sync.EXPECT().Lock(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 		Return(synccontroller.Report{Root: "/w"}, nil).Once()
 
-	driver := clidriver.New(brokenWriter{}, fs,
-		clonecontrollermock.NewMockCloner(t), addcontrollermock.NewMockAdder(t),
-		copiescontrollermock.NewMockKeeper(t), sync,
-		revisioncontrollermock.NewMockReviser(t), statuscontrollermock.NewMockStater(t),
-		nil, nil, nil, nil, func(int) {})
-
-	err := driver.Run(t.Context(), []string{"lock"})
+	err := h.driverThatWritesTo(brokenWriter{}).Run(t.Context(), []string{"lock"})
 	require.ErrorIs(t, err, assert.AnError)
 	assert.Contains(t, err.Error(), "writing report")
 }
@@ -746,7 +745,7 @@ func TestASyncWhoseCommandCouldNotRunFailsAndNamesTheMemberAndTheCommand(t *test
 		synccontroller.Report{Root: "/w", Unlocked: []string{"go mod tidy in /w/a: unknown revision v1.99.0"}}, nil).Once()
 
 	err := h.driver.Run(t.Context(), []string{"sync"})
-	require.ErrorIs(t, err, clidriver.ErrUnlocked)
+	require.ErrorIs(t, err, workspacecontroller.ErrUnlocked)
 	assert.Contains(t, err.Error(), "go mod tidy in /w/a")
 	assert.Contains(t, h.out.String(), "which a build will need")
 }
@@ -774,7 +773,7 @@ func TestASyncWhoseCommandCouldNotRunStillLinksTheToolingAndThenRefuses(t *testi
 		Return(toolingcontroller.Report{Revision: "abc123def456", BinDir: "/w/.forge/bin"}, nil).Once()
 
 	err := h.driver.Run(t.Context(), []string{"sync", "--root", "/w", "--tooling-from", "/mirror"})
-	require.ErrorIs(t, err, clidriver.ErrUnlocked)
+	require.ErrorIs(t, err, workspacecontroller.ErrUnlocked)
 	assert.Contains(t, err.Error(), "go mod tidy in /w/a")
 	assert.Contains(t, h.out.String(), "linked /w/.forge/bin")
 }
@@ -944,7 +943,7 @@ engines:
 		}, nil).Once()
 
 	err := h.driver.Run(t.Context(), []string{"sync", "--root", "/w", "--prune-pins"})
-	require.ErrorIs(t, err, clidriver.ErrUnlocked)
+	require.ErrorIs(t, err, workspacecontroller.ErrUnlocked)
 	assert.Contains(t, err.Error(), "go mod tidy in /w/golden-go")
 	assert.NotContains(t, h.out.String(), "pruned a dead pin")
 	h.sync.AssertNumberOfCalls(t, "Sync", 1)
@@ -986,7 +985,7 @@ func TestStatusRendersFreshness(t *testing.T) {
 		}}, nil).Once()
 
 	err := h.driver.Run(t.Context(), []string{"status", "--root", "/w"})
-	require.ErrorIs(t, err, clidriver.ErrDrift, "a diverged checkout fails status")
+	require.ErrorIs(t, err, workspacecontroller.ErrDrift, "a diverged checkout fails status")
 	assert.Contains(t, h.out.String(), "2 ahead of origin/main")
 	assert.Contains(t, h.out.String(), "3 behind origin/main - pull it")
 	assert.Contains(t, h.out.String(), "diverged: 1 ahead, 2 behind")
@@ -1153,14 +1152,11 @@ func TestBootstrapNeedsAFactoryURL(t *testing.T) {
 func TestCacheCleanRemovesTheCacheDir(t *testing.T) {
 	h := newHarness(t)
 
-	dir := filepath.Join(t.TempDir(), "forge-factory")
-	require.NoError(t, os.MkdirAll(filepath.Join(dir, "run", "some-root"), 0o750))
+	h.fs.EXPECT().IsDir("/cache/forge-factory").Return(true, nil).Once()
+	h.fs.EXPECT().Remove("/cache/forge-factory").Return(nil).Once()
 
-	h.fs.EXPECT().IsDir(dir).Return(true, nil).Once()
-
-	require.NoError(t, h.driver.Run(context.Background(), []string{"cache", "clean", "--cache", dir}))
-	require.NoDirExists(t, dir)
-	require.Contains(t, h.out.String(), "removed "+dir)
+	require.NoError(t, h.driver.Run(context.Background(), []string{"cache", "clean", "--cache", "/cache/forge-factory"}))
+	require.Contains(t, h.out.String(), "removed /cache/forge-factory")
 }
 
 func TestCacheCleanOnNothingSaysSo(t *testing.T) {
@@ -1207,11 +1203,10 @@ func TestCacheFallsBackToTheUserCache(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
 
 	dir := filepath.Join(home, "cache", "forge-factory")
-	require.NoError(t, os.MkdirAll(dir, 0o750))
 	h.fs.EXPECT().IsDir(dir).Return(true, nil).Once()
+	h.fs.EXPECT().Remove(dir).Return(nil).Once()
 
 	require.NoError(t, h.driver.Run(context.Background(), []string{"cache", "clean"}))
-	require.NoDirExists(t, dir)
 }
 
 func TestCacheSaysSoWhenThereIsNoUserCache(t *testing.T) {
