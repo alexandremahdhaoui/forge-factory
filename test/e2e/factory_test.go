@@ -410,10 +410,7 @@ func TestAGeneratedGoModBuilds(t *testing.T) {
 }
 
 func TestCheckoutPutsAMemberOnItsProvenSHA(t *testing.T) {
-	engine, err := exec.LookPath("ci-state-git")
-	if err != nil {
-		t.Skip("no state engine on PATH, so the transport cannot be exercised")
-	}
+	engine := stateEngine(t)
 
 	root := workspace(t)
 	repo := filepath.Join(root, "sample-go")
@@ -442,6 +439,16 @@ state:
 	assert.Contains(t, out, "wrote go.work", "a checkout syncs to match")
 }
 
+func stateEngine(t *testing.T) string {
+	t.Helper()
+
+	program, err := exec.LookPath("ci-state-git")
+	require.NoError(t, err, "forge-factory checkout reads a revision through ci-state-git. "+
+		"install the program with: go install github.com/alexandremahdhaoui/forge-ci/cmd/ci-state-git@latest")
+
+	return program
+}
+
 func addressOf(t *testing.T, program string) string {
 	t.Helper()
 
@@ -452,10 +459,7 @@ func addressOf(t *testing.T, program string) string {
 }
 
 func TestCheckoutRestoresTheRevisionsDependencyLocks(t *testing.T) {
-	engine, err := exec.LookPath("ci-state-git")
-	if err != nil {
-		t.Skip("no state engine on PATH, so the transport cannot be exercised")
-	}
+	engine := stateEngine(t)
 
 	root := workspace(t)
 	repo := filepath.Join(root, "sample-go")
@@ -493,10 +497,7 @@ state:
 }
 
 func TestCheckoutRefusesToDestroyUncommittedWork(t *testing.T) {
-	engine, err := exec.LookPath("ci-state-git")
-	if err != nil {
-		t.Skip("no state engine on PATH, so the transport cannot be exercised")
-	}
+	engine := stateEngine(t)
 
 	root := workspace(t)
 	repo := filepath.Join(root, "sample-go")
@@ -524,10 +525,7 @@ state:
 }
 
 func TestCheckoutReportsARevisionNobodyMinted(t *testing.T) {
-	engine, err := exec.LookPath("ci-state-git")
-	if err != nil {
-		t.Skip("no state engine on PATH, so the transport cannot be exercised")
-	}
+	engine := stateEngine(t)
 
 	root := workspace(t)
 
