@@ -412,7 +412,7 @@ func (c *Controller) materialiseRemote(
 		if marked, _ := c.fs.Exists(filepath.Join(root, materialisedMarker)); warm && !marked {
 			c.warn("healed the run cache: %s was an incomplete checkout - discarded and rebuilt", root)
 
-			if err := os.RemoveAll(root); err != nil {
+			if err := c.fs.Remove(root); err != nil {
 				return 0, fmt.Errorf("discarding the incomplete checkout %s: %w (try: forge-factory cache clean)", root, err)
 			}
 
@@ -565,12 +565,7 @@ func (c *Controller) writeWarmTuple(cacheDir, key, repoDir string, target runnab
 		return
 	}
 
-	path := warmTuplePath(cacheDir, key)
-	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
-		return
-	}
-
-	_ = c.fs.WriteFile(path, raw)
+	_ = c.fs.WriteFile(warmTuplePath(cacheDir, key), raw)
 }
 
 func (c *Controller) checkoutContext(
@@ -581,7 +576,7 @@ func (c *Controller) checkoutContext(
 	member config.Repo,
 	repoClone, repoSha, registerClone, registerSha, registerURL string,
 ) error {
-	if err := os.MkdirAll(root, 0o750); err != nil {
+	if err := c.fs.MkdirAll(root); err != nil {
 		return fmt.Errorf("creating the run context: %w", err)
 	}
 
@@ -650,7 +645,7 @@ func (c *Controller) materialiseAndExec(
 	}
 	defer release()
 
-	if err := os.MkdirAll(root, 0o750); err != nil {
+	if err := c.fs.MkdirAll(root); err != nil {
 		return 0, fmt.Errorf("creating the run context: %w", err)
 	}
 
@@ -660,7 +655,7 @@ func (c *Controller) materialiseAndExec(
 
 	link := filepath.Join(root, member.Name)
 	if ok, _ := c.fs.Exists(link); !ok {
-		if err := os.Symlink(repoRoot, link); err != nil {
+		if err := c.fs.Symlink(repoRoot, link); err != nil {
 			return 0, fmt.Errorf("linking the checkout into the context: %w", err)
 		}
 	}
@@ -885,7 +880,7 @@ func (c *Controller) cloneOrFetch(ctx context.Context, cacheDir string, url addr
 		return dir, nil
 	}
 
-	if err := os.MkdirAll(filepath.Dir(dir), 0o750); err != nil {
+	if err := c.fs.MkdirAll(filepath.Dir(dir)); err != nil {
 		return "", fmt.Errorf("creating the clone cache: %w", err)
 	}
 
@@ -1179,8 +1174,8 @@ func (c *Controller) Bootstrap(ctx context.Context, req BootstrapRequest) (confi
 		return config.Factory{}, "", err
 	}
 
-	if err := os.MkdirAll(root, 0o750); err != nil {
-		return config.Factory{}, "", fmt.Errorf("creating %s: %w", root, err)
+	if err := c.fs.MkdirAll(root); err != nil {
+		return config.Factory{}, "", err
 	}
 
 	c.say(req.Quiet, "bootstrap: %s at %s into %s", url, shortSha(sha), root)

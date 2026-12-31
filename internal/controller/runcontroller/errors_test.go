@@ -115,7 +115,7 @@ func (f *fakeFS) WriteFile(path string, data []byte) error {
 	return nil
 }
 
-func (f *fakeFS) MkdirAll(path string) error { return nil }
+func (f *fakeFS) MkdirAll(path string) error { return f.writeErr[path] }
 
 func (f *fakeFS) Exists(path string) (bool, error) {
 	if err := f.existsErr[path]; err != nil {
@@ -155,6 +155,10 @@ func (f *fakeFS) Rename(oldPath, newPath string) error {
 }
 
 func (f *fakeFS) Symlink(target, link string) error {
+	if err := f.writeErr[link]; err != nil {
+		return err
+	}
+
 	f.writes[link] = "-> " + target
 
 	return nil
@@ -606,10 +610,10 @@ func TestCheckoutContextErrorShapes(t *testing.T) {
 
 	t.Run("an uncreatable root fails", func(t *testing.T) {
 		r := newRig(t)
-		blocked := filepath.Join(t.TempDir(), "blocked")
-		require.NoError(t, os.WriteFile(blocked, []byte(""), 0o600))
+		root := filepath.Join(t.TempDir(), "root")
+		r.fs.writeErr[root] = errors.New("read only")
 
-		err := r.c.checkoutContext(ctx, Request{Quiet: true}, filepath.Join(blocked, "root"),
+		err := r.c.checkoutContext(ctx, Request{Quiet: true}, root,
 			factory, member, clone, shaA, register, shaB, registerURL)
 		require.ErrorContains(t, err, "creating the run context")
 	})
@@ -704,8 +708,7 @@ func TestMaterialiseAndExecErrorShapes(t *testing.T) {
 
 		cache := t.TempDir()
 		root := filepath.Join(cache, "run", "local--ws-tool+"+sanitize(factoryURL)+"@"+shortSha(shaA))
-		require.NoError(t, os.MkdirAll(root, 0o750))
-		require.NoError(t, os.WriteFile(filepath.Join(root, "tool"), []byte(""), 0o600))
+		r.fs.writeErr[filepath.Join(root, "tool")] = errors.New("read only")
 
 		_, err := r.c.materialiseAndExec(ctx, Request{Quiet: true, CacheDir: cache}, "/ws/tool", target, factoryURL, "")
 		require.ErrorContains(t, err, "linking the checkout into the context")
@@ -796,13 +799,13 @@ func TestBootstrapErrorShapes(t *testing.T) {
 		r := newRig(t)
 		factoryFlow(r)
 
-		blocked := filepath.Join(t.TempDir(), "blocked")
-		require.NoError(t, os.WriteFile(blocked, []byte(""), 0o600))
+		root := filepath.Join(t.TempDir(), "ws")
+		r.fs.writeErr[root] = errors.New("creating the workspace: read only")
 
 		_, _, err := r.c.Bootstrap(ctx, BootstrapRequest{
-			Factory: factoryURL, Dir: filepath.Join(blocked, "ws"), CacheDir: t.TempDir(), Quiet: true,
+			Factory: factoryURL, Dir: root, CacheDir: t.TempDir(), Quiet: true,
 		})
-		require.ErrorContains(t, err, "creating")
+		require.ErrorContains(t, err, "creating the workspace: read only")
 	})
 
 	t.Run("an unplaceable factory file fails", func(t *testing.T) {
