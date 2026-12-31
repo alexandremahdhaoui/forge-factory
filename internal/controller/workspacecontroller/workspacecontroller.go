@@ -174,7 +174,7 @@ func (c *Controller) Lock(ctx context.Context, input Input) (string, error) {
 
 func (c *Controller) Take(ctx context.Context, input Input, file string) (string, error) {
 	return c.inside(input, func(w *opened) error {
-		report, err := w.Parts.Sync.Take(w.root, file)
+		report, err := w.Sync.Take(w.root, file)
 		if err != nil {
 			return err
 		}
@@ -221,7 +221,7 @@ func (c *Controller) SecurityScan(ctx context.Context, input Input) (string, err
 
 func (c *Controller) Add(ctx context.Context, input Input, repo config.Repo) (string, error) {
 	return c.inside(input, func(w *opened) error {
-		report, err := w.Parts.Add.Add(ctx, w.factory, w.path, w.root, repo)
+		report, err := w.Add.Add(ctx, w.factory, w.path, w.root, repo)
 		if err != nil {
 			return err
 		}
