@@ -1107,6 +1107,11 @@ func (c *Controller) renderMembers(
 		out.carried = recordedPaths(root, record)
 	}
 
+	var (
+		unrecorded []string
+		accepted   []fileWire
+	)
+
 	for _, language := range f.Languages() {
 		uri, ok := f.EngineFor(language)
 		if !ok {
@@ -1240,31 +1245,22 @@ func (c *Controller) renderMembers(
 					out.before[file.Path] = onDisk
 				}
 
-				if err := c.guard(ctx, root, file.Path, record, out.declared); err != nil {
+				if err := c.guard(ctx, root, file.Path, record, out.declared); err != nil && c.differsOnDisk(file.Path, data) {
 					return rendering{}, err
 				}
 
 				if !file.Merged {
-					if err := c.guardUnrecorded(ctx, root, file.Path, data, record[relative(root, file.Path)]); err != nil {
+					keep, err := c.mayHoldAChangeOfAPerson(ctx, root, file.Path, data, record[relative(root, file.Path)])
+					if err != nil {
 						return rendering{}, err
+					}
+
+					if keep {
+						unrecorded = append(unrecorded, file.Path)
 					}
 				}
 
-				if err := c.fs.WriteFile(file.Path, data); err != nil {
-					return rendering{}, fmt.Errorf("writing %s: %w", file.Path, err)
-				}
-
-				if !file.Merged {
-					out.digests[relative(root, file.Path)] = out.entry(file.Path, data)
-				}
-
-				report.Written = append(report.Written, file.Path)
-
-				if file.Gitignore != "" {
-					ignores[file.Gitignore] = append(
-						ignores[file.Gitignore],
-						append([]string{filepath.Base(file.Path)}, file.AlsoIgnore...)...)
-				}
+				accepted = append(accepted, file)
 			}
 		}
 
@@ -1281,7 +1277,35 @@ func (c *Controller) renderMembers(
 		}
 	}
 
-	return out, nil
+	if err := c.refuseUnrecorded(root, unrecorded); err != nil {
+		return rendering{}, err
+	}
+
+	return out, c.writeFiles(root, accepted, out, report, ignores)
+}
+
+func (c *Controller) writeFiles(root string, files []fileWire, out rendering, report *Report, ignores map[string][]string) error {
+	for _, file := range files {
+		data := []byte(file.Content)
+
+		if err := c.fs.WriteFile(file.Path, data); err != nil {
+			return fmt.Errorf("writing %s: %w", file.Path, err)
+		}
+
+		if !file.Merged {
+			out.digests[relative(root, file.Path)] = out.entry(file.Path, data)
+		}
+
+		report.Written = append(report.Written, file.Path)
+
+		if file.Gitignore != "" {
+			ignores[file.Gitignore] = append(
+				ignores[file.Gitignore],
+				append([]string{filepath.Base(file.Path)}, file.AlsoIgnore...)...)
+		}
+	}
+
+	return nil
 }
 
 type rendering struct {

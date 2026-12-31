@@ -322,3 +322,68 @@ func TestASyncReplacesAChangedFileThatTakeSavedEvenAfterAnotherBackup(t *testing
 	require.Equal(t, renderedCargoToml, w.read(t, cargo))
 	require.Equal(t, cargoTomlOfAPerson, w.read(t, cargo+".bak.2"))
 }
+
+func TestARefusedSyncWritesNoRenderAndItsCommandLeadsToASettledWorkspace(t *testing.T) {
+	t.Parallel()
+
+	w := newMergedWorkspace(t)
+	goModBefore := w.read(t, w.goMod())
+	cargo := filepath.Join(w.root, "Cargo.toml")
+	goWork := filepath.Join(w.root, "go.work")
+	w.write(t, goWork, "an older render\n")
+	w.write(t, cargo, cargoTomlOfAPerson)
+
+	record := recordDocument(t, synccontroller.RenderedFile{Path: "go.work", SHA256: synccontroller.Digest([]byte("an older render\n"))})
+	w.write(t, filepath.Join(w.root, filepath.FromSlash(synccontroller.GeneratedManifestPath)), string(record))
+
+	err := w.sync(t)
+	require.ErrorIs(t, err, synccontroller.ErrNoRecordedDigest)
+	require.Equal(t, "an older render\n", w.read(t, goWork))
+	require.Equal(t, goModBefore, w.read(t, w.goMod()))
+
+	require.ErrorContains(t, err, "mv Cargo.toml Cargo.toml.bak && forge-factory sync")
+	require.NoError(t, os.Rename(cargo, cargo+".bak"))
+
+	report, err := w.syncReport(t, "    sigs.k8s.io/yaml: v1.6.0\n")
+	require.NoError(t, err)
+	require.Equal(t, renderedCargoToml, w.read(t, cargo))
+	require.Contains(t, strings.Join(report.Locked, "\n"), "tidy", "the go.mod changed in this run, so its go.sum is settled")
+}
+
+func TestAFileThatHoldsItsRenderIsAcceptedAlthoughTheRecordHoldsAnOlderDigest(t *testing.T) {
+	t.Parallel()
+
+	w := syncedMergedWorkspace(t)
+	record := recordDocument(t, synccontroller.RenderedFile{Path: "Cargo.toml", SHA256: synccontroller.Digest([]byte("an older render\n"))})
+	w.write(t, filepath.Join(w.root, filepath.FromSlash(synccontroller.GeneratedManifestPath)), string(record))
+
+	require.NoError(t, w.sync(t))
+	require.Equal(t, synccontroller.Digest([]byte(renderedCargoToml)), w.recorded(t, "Cargo.toml").SHA256)
+}
+
+func TestOneRefusalNamesEachFileWithoutADigestAndItsOneCommandIsEnough(t *testing.T) {
+	t.Parallel()
+
+	w := syncedMergedWorkspace(t)
+	cargo := filepath.Join(w.root, "Cargo.toml")
+	goWork := filepath.Join(w.root, "go.work")
+	renderedGoWork := w.read(t, goWork)
+	w.write(t, goWork, renderedGoWork+"\n")
+	w.write(t, goWork+".bak", "an older backup\n")
+	w.write(t, cargo, cargoTomlOfAPerson)
+	loseTheRecord(t, w)
+
+	err := w.sync(t)
+	require.ErrorIs(t, err, synccontroller.ErrNoRecordedDigest)
+	require.ErrorContains(t, err, "nothing says who wrote it: Cargo.toml, go.work\n")
+	require.Equal(t, renderedGoWork+"\n", w.read(t, goWork))
+	require.Equal(t, cargoTomlOfAPerson, w.read(t, cargo))
+
+	require.ErrorContains(t, err, "In the directory "+w.root+
+		" run: mv Cargo.toml Cargo.toml.bak && mv go.work go.work.bak.2 && forge-factory sync")
+	require.NoError(t, os.Rename(cargo, cargo+".bak"))
+	require.NoError(t, os.Rename(goWork, goWork+".bak.2"))
+	require.NoError(t, w.sync(t))
+	require.Equal(t, renderedCargoToml, w.read(t, cargo))
+	require.Equal(t, renderedGoWork, w.read(t, goWork))
+}

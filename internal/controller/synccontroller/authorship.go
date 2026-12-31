@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/alexandremahdhaoui/forge-factory/internal/adapter/fsadapter"
@@ -110,42 +111,52 @@ func (c *Controller) digestInGit(ctx context.Context, root, rel string) (string,
 	return Digest([]byte(content)), nil
 }
 
-func (c *Controller) guardUnrecorded(ctx context.Context, root, path string, render []byte, recorded RenderedFile) error {
+func (c *Controller) mayHoldAChangeOfAPerson(ctx context.Context, root, path string, render []byte, recorded RenderedFile) (bool, error) {
 	if recorded.SHA256 != "" {
-		return nil
+		return false, nil
 	}
 
 	existing, found, err := beforeRendering(c.fs, path)
 	if err != nil || !found || bytes.Equal(existing, render) {
-		return err
+		return false, err
 	}
 
-	rel := relative(root, path)
-
-	committed, err := c.digestInGit(ctx, root, rel)
+	committed, err := c.digestInGit(ctx, root, relative(root, path))
 	if err != nil || Digest(existing) == committed {
-		return err
+		return false, err
 	}
 
 	saved, err := c.hasBackup(path, existing)
-	if err != nil || saved {
-		return err
+
+	return !saved, err
+}
+
+func (c *Controller) refuseUnrecorded(root string, paths []string) error {
+	if len(paths) == 0 {
+		return nil
 	}
 
-	free, err := c.freeBackup(path)
-	if err != nil {
-		return err
-	}
+	var names []string
 
-	backup := relative(root, free)
+	command := ""
+
+	for _, path := range slices.Compact(slices.Sorted(slices.Values(paths))) {
+		backup, err := c.freeBackup(path)
+		if err != nil {
+			return err
+		}
+
+		names = append(names, relative(root, path))
+		command += fmt.Sprintf("mv %s %s && ", relative(root, path), relative(root, backup))
+	}
 
 	return fmt.Errorf(
 		"%w: %s\n"+
-			"The record %s holds no digest of this file, so forge-factory does not know whether a person changed it. The file stays as it is.\n"+
+			"The record %s holds no digest of each file above, so forge-factory does not know whether a person changed the file or whether the file is only an older render. Each file above stays as it is.\n"+
 			"Two ways forward.\n"+
 			"  Keep a change of a person. Move it into the factory repo, under workspace/, then take the render.\n"+
-			"  Take the render, and keep the file on disk as %s. In the directory %s run: mv %s %s && forge-factory sync",
-		ErrNoRecordedDigest, rel, GeneratedManifestPath, backup, root, rel, backup)
+			"  Take the render, and keep each file on disk as a backup. In the directory %s run: %sforge-factory sync",
+		ErrNoRecordedDigest, strings.Join(names, ", "), GeneratedManifestPath, root, command)
 }
 
 func (c *Controller) hasBackup(path string, content []byte) (bool, error) {
